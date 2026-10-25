@@ -8,8 +8,8 @@ using InteractiveUtils
 begin
     import Pkg
     Pkg.activate(normpath(joinpath(@__DIR__, "..")))
-    using AssessmentTools
-    using AssessmentTools.DelayDifferential
+    using TethysPop
+    using TethysPop.DelayDifferential
     using Parquet2
     using DataFrames
     using UnicodePlots
@@ -19,7 +19,7 @@ end
 md"""
 # Multi-Stage Continuous Delay Differential Models (DDE)
 
-This notebook introduces the continuous size- and stage-structured delay differential equation (DDE) population dynamics framework implemented in **`AssessmentTools.DelayDifferential`** (Choi 2024).
+This notebook introduces the continuous size- and stage-structured delay differential equation (DDE) population dynamics framework implemented in **`TethysPop.DelayDifferential`** (Choi 2024).
 
 ### Key Biological Assumptions & Analytical Formulation
 1. **Multi-Stage Ontogenetic Structure**:

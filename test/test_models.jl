@@ -1,5 +1,5 @@
 using Test
-using AssessmentTools
+using TethysPop
 using LinearAlgebra
 using Statistics
 using TOML
@@ -10,13 +10,13 @@ using Random
     # Spline and Statistics primitives
     x = [0.0, 0.25, 0.5, 0.75, 1.0]
     y = [0.0, 0.5, 1.0, 0.5, 0.0]
-    s = AssessmentTools.StatisticalCatchAtAge.CubicSpline(x, y)
+    s = TethysPop.StatisticalCatchAtAge.CubicSpline(x, y)
     @test isapprox(s(0.0), 0.0, atol=1e-5)
     @test isapprox(s(0.5), 1.0, atol=1e-5)
     @test isapprox(s(1.0), 0.0, atol=1e-5)
 
-    @test isapprox(AssessmentTools.plogis(5.0, 5.0, 1.0), 0.5)
-    @test AssessmentTools.plogis(10.0, 5.0, 1.0) > 0.99
+    @test isapprox(TethysPop.plogis(5.0, 5.0, 1.0), 0.5)
+    @test TethysPop.plogis(10.0, 5.0, 1.0) > 0.99
 
     # Silver Hake Assessment (TOML/CSV)
     data_dir_sh = normpath(joinpath(@__DIR__, "..", "data", "silverhake"))
@@ -33,9 +33,9 @@ using Random
     f_val, _ = objective_function(model_sh, x_sol_sh, PhaseContext(model_sh.layout.max_phase, true))
     @test isapprox(f_val, 280.385, rtol = 0.01)
 
-    p_sh = AssessmentTools.StatisticalCatchAtAge.unpack(model_sh.layout, x_sol_sh)
+    p_sh = TethysPop.StatisticalCatchAtAge.unpack(model_sh.layout, x_sol_sh)
     ctx_sh = PhaseContext(model_sh.layout.max_phase, true)
-    lead_sh = AssessmentTools.StatisticalCatchAtAge.leading_parameters(model_sh, p_sh.theta)
+    lead_sh = TethysPop.StatisticalCatchAtAge.leading_parameters(model_sh, p_sh.theta)
     log_sel_sh = calc_selectivities(model_sh, p_sh.sel_par)
     mort_sh = calc_total_mortality(model_sh, log_sel_sh, p_sh.log_ft_pars, p_sh.log_m_nodes, lead_sh.M, ctx_sh)
     ref_sh = calc_reference_points(model_sh, mort_sh, log_sel_sh)
@@ -64,9 +64,9 @@ using Random
     x_sol_cusk = load_parameters(par_file_c)
     @test length(x_sol_cusk) == model_cusk.layout.n
 
-    p_c = AssessmentTools.StatisticalCatchAtAge.unpack(model_cusk.layout, x_sol_cusk)
+    p_c = TethysPop.StatisticalCatchAtAge.unpack(model_cusk.layout, x_sol_cusk)
     ctx_c = PhaseContext(model_cusk.layout.max_phase, true)
-    lead_c = AssessmentTools.StatisticalCatchAtAge.leading_parameters(model_cusk, p_c.theta)
+    lead_c = TethysPop.StatisticalCatchAtAge.leading_parameters(model_cusk, p_c.theta)
     log_sel_c = calc_selectivities(model_cusk, p_c.sel_par)
     mort_c = calc_total_mortality(model_cusk, log_sel_c, p_c.log_ft_pars,
                                   p_c.log_m_nodes, lead_c.M, ctx_c)

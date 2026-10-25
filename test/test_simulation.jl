@@ -1,12 +1,12 @@
 using Test
-using AssessmentTools
+using TethysPop
 using LinearAlgebra
 using Statistics
 using TOML
 using Random
-using AssessmentTools.SimulationEngine
-using AssessmentTools.StageMatrix
-using AssessmentTools.ContinuousBiomassDynamics
+using TethysPop.SimulationEngine
+using TethysPop.StageMatrix
+using TethysPop.ContinuousBiomassDynamics
 using DynamicPPL, Turing
 
 @testset "Continuous DDE, Continuous Biomass & SimulationEngine" begin

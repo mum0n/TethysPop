@@ -7,10 +7,10 @@ using InteractiveUtils
 # ╔═╡ 00000001-0000-0000-0000-000000000002
 begin
     import Pkg
-    # Activate the AssessmentTools package environment
+    # Activate the TethysPop package environment
     Pkg.activate(normpath(joinpath(@__DIR__, "..")))
-    using AssessmentTools
-    using AssessmentTools.StatisticalCatchAtAge
+    using TethysPop
+    using TethysPop.StatisticalCatchAtAge
     using LinearAlgebra
     using Statistics
     using Printf
@@ -18,11 +18,11 @@ end
 
 # ╔═╡ 00000001-0000-0000-0000-000000000001
 md"""
-# AssessmentTools — Silver Hake Assessment Workflow
+# TethysPop — Silver Hake Assessment Workflow
 
 This notebook demonstrates the end-to-end stock assessment workflow for the
 **Scotian Shelf Silver Hake (NAFO Div. 4VWX, Model C)** assessment using the modular
-Julia `AssessmentTools` package.
+Julia `TethysPop` package.
 
 ### Analytical Formulation & Biological Assumptions
 1. **Age-Structured Population Dynamics**:
@@ -102,7 +102,7 @@ phase means the parameter is held at its starting value for the whole fit.
   explicit bootstrap or a Bayesian model.
 
 **Bayesian extension.** The same fit can be expressed as a Turing model and run with
-NUTS, ADVI, or MAP through `AssessmentTools.InferenceBridge`.
+NUTS, ADVI, or MAP through `TethysPop.InferenceBridge`.
 """
 
 # ╔═╡ 00000001-0000-0000-0000-000000000003
@@ -279,21 +279,36 @@ md"""
 
 Export annual assessment trajectories to Apache Parquet for high-throughput columnar analytics,
 and save multi-dimensional states (numbers-at-age $N$ and fishing mortality $F$) to a chunked Zarr store.
+
+> ⚠️ **WARNING: STORE OVERWRITE HAZARD**
+>
+> Executing storage export will overwrite existing lakehouse / parquet / Zarr files:
+> `trajectories.parquet` and `state.zarr`.
+> By default, `run_model = false` (or `overwrite_store = false`) to prevent accidental
+> overwrites of existing store files. Toggle `run_model = true` only when an explicit export is intended.
 """
+
+# ╔═╡ 00000001-0000-0000-0000-000000000020
+run_model = false
 
 # ╔═╡ 00000001-0000-0000-0000-000000000017
 begin
     pq_path = joinpath(hake_data_dir, "trajectories.parquet")
     zarr_path = joinpath(hake_data_dir, "state.zarr")
     
-    write_parquet(pq_path, model, x_sol)
-    write_zarr(zarr_path, model, x_sol)
+    if run_model
+        @info "Manual run requested. Overwriting store files..."
+        write_parquet(pq_path, model, x_sol)
+        write_zarr(zarr_path, model, x_sol)
+    end
     
     (
         Parquet_File = pq_path,
-        Parquet_Bytes = filesize(pq_path),
+        Parquet_Exists = isfile(pq_path),
+        Parquet_Bytes = isfile(pq_path) ? filesize(pq_path) : 0,
         Zarr_Store = zarr_path,
-        Status = "Saved Successfully"
+        Zarr_Exists = ispath(zarr_path),
+        Status = run_model ? "Overwritten / Saved Successfully" : "Loaded from store (write skipped)"
     )
 end
 
@@ -334,5 +349,6 @@ end
 # ╠═00000001-0000-0000-0000-000000000014
 # ╠═00000001-0000-0000-0000-000000000015
 # ╠═00000001-0000-0000-0000-000000000016
+# ╠═00000001-0000-0000-0000-000000000020
 # ╠═00000001-0000-0000-0000-000000000017
 # ╠═00000000-0000-0000-0000-000000000000

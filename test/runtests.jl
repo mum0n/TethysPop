@@ -1,5 +1,5 @@
 # ==============================================================================
-# AssessmentTools Comprehensive Test Suite Orchestrator
+# TethysPop Comprehensive Test Suite Orchestrator
 # ==============================================================================
 
 import Pkg
@@ -22,7 +22,7 @@ end
 # ==============================================================================
 
 using Test
-using AssessmentTools
+using TethysPop
 
 const AVAILABLE_SEGMENTS = Dict{Symbol, @NamedTuple{file::String, desc::String}}(
     :models => (
@@ -73,7 +73,7 @@ end
 
 requested_segments = parse_requested_segments(ARGS)
 
-@testset "AssessmentTools Comprehensive Suite" begin
+@testset "TethysPop Comprehensive Suite" begin
     for seg_key in requested_segments
         info = AVAILABLE_SEGMENTS[seg_key]
         println("\n" * "="^80)

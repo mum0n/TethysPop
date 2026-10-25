@@ -1,5 +1,5 @@
 """
-    AssessmentTools.SimulationEngine
+    TethysPop.SimulationEngine
 
 Forward and backward projection from an arbitrary time slice, driven by the estimated
 parameters of any model in the package, in two interchangeable representations:

@@ -3,7 +3,7 @@
 # ------------------------------------------------------------------------------------
 
 """
-    AssessmentTools.StatisticalCatchAtAge
+    TethysPop.StatisticalCatchAtAge
 
 Core statistical catch-at-age forward simulation and estimation framework:
 - Parameter layout, bounded transformations, and estimation phases.

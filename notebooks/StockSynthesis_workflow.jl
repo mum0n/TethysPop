@@ -20,14 +20,14 @@ using Pkg
 Pkg.activate(joinpath(@__DIR__, ".."))
 
 # ╔═╡ 8e2b6d47-3f19-4c7b-8d5a-1f4c9b2e0a36
-using AssessmentTools
+using TethysPop
 
 # ╔═╡ 9d4e1b72-8c05-4a63-b7e1-6f0d3a8c5e21
 md"""
 # StockSynthesis.jl — Size-Structured Stock Assessment
 
 This notebook demonstrates the size-structured stock assessment framework
-implemented in `AssessmentTools.StockSynthesis`. It covers:
+implemented in `TethysPop.StockSynthesis`. It covers:
 
 1. Size class definition and growth parameters
 2. Size transition matrix computation
@@ -52,7 +52,7 @@ md"""
 
 # ╔═╡ 5c1d8e64-2a79-4b5f-9e07-3d6a1c8b4f29
 begin
-    ss = AssessmentTools.StockSynthesis
+    ss = TethysPop.StockSynthesis
     size_classes = ss.make_size_classes(10.0, 120.0, 15)
     growth = ss.GrowthParameters(130.0, 0.15; t0 = -0.5, cv = 0.1)
     (size_classes = size_classes, growth = growth)

@@ -5,13 +5,13 @@ using Markdown
 using InteractiveUtils
 
 # ╔═╡ 30000018-0000-0000-0000-000000000018
-using AssessmentTools.SimulationEngine
+using TethysPop.SimulationEngine
 
 # ╔═╡ 20000001-0000-0000-0000-000000000001
 md"""
 # Stage-Structured Leslie / Lefkovitch Matrix Models
 
-This notebook runs the **`AssessmentTools.StageMatrix`** submodule: a Lefkovitch
+This notebook runs the **`TethysPop.StageMatrix`** submodule: a Lefkovitch
 stage-classified projection matrix for populations whose biology is organised by life
 stage (size, instar, maturity) rather than by age.
 
@@ -63,8 +63,8 @@ code: a missing key raises rather than silently substituting a value.
 """
 
 # ╔═╡ 30000003-0000-0000-0000-000000000003
-using AssessmentTools
-using AssessmentTools.StageMatrix
+using TethysPop
+using TethysPop.StageMatrix
 using LinearAlgebra, Statistics, Random
 
 # ╔═╡ 30000004-0000-0000-0000-000000000004
@@ -168,7 +168,7 @@ engine.
 """
 
 # ╔═╡ 30000014-0000-0000-0000-000000000014
-using AssessmentTools.InferenceBridge
+using TethysPop.InferenceBridge
 using DynamicPPL, LogDensityProblems
 
 # ╔═╡ 30000015-0000-0000-0000-000000000015

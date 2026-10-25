@@ -8,8 +8,8 @@ using InteractiveUtils
 begin
     import Pkg
     Pkg.activate(normpath(joinpath(@__DIR__, "..")))
-    using AssessmentTools
-    using AssessmentTools.BiomassDynamics
+    using TethysPop
+    using TethysPop.BiomassDynamics
     using Parquet2
     using DataFrames
     using UnicodePlots
@@ -19,7 +19,7 @@ end
 md"""
 # Biomass Dynamics & Discrete Logistic Surplus Production Models
 
-This interactive workflow illustrates surplus production modeling using the **`AssessmentTools.BiomassDynamics`** submodule.
+This interactive workflow illustrates surplus production modeling using the **`TethysPop.BiomassDynamics`** submodule.
 
 ### Conceptual Background & Analytical Assumptions
 1. **Aggregated Biomass Dynamics**:

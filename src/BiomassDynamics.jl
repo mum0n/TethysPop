@@ -3,7 +3,7 @@
 # ------------------------------------------------------------------------------------
 
 """
-    AssessmentTools.BiomassDynamics
+    TethysPop.BiomassDynamics
 
 Discrete-time and continuous surplus production models:
 - Schaefer discrete logistic models with seasonal survey transitions.

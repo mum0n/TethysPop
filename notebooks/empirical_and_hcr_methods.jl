@@ -8,9 +8,9 @@ using InteractiveUtils
 begin
     import Pkg
     Pkg.activate(normpath(joinpath(@__DIR__, "..")))
-    using AssessmentTools
-    using AssessmentTools.Empirical
-    using AssessmentTools.Management
+    using TethysPop
+    using TethysPop.Empirical
+    using TethysPop.Management
     using LinearAlgebra
     using Statistics
     using Printf
@@ -39,10 +39,10 @@ end
 
 # ╔═╡ 00000003-0000-0000-0000-000000000001
 md"""
-# AssessmentTools — Empirical Assessment & Feedback Methods
+# TethysPop — Empirical Assessment & Feedback Methods
 
 This Pluto notebook illustrates the complementary empirical and simulation methods in
-`AssessmentTools.jl`:
+`TethysPop.jl`:
 
 1. **Catch Curves & Total Mortality ($Z$)**:
    - Chapman and Robson (1960) minimum-variance unbiased estimator (MVUE) for annual survival $S$ and total mortality $Z = -\log(S)$ with closed-form standard errors.
@@ -328,7 +328,7 @@ Simulate closed-loop feedback management over a 20-year horizon combining stocha
 md"""
 ---
 ## 6. Summary & References
-These modular capabilities enrich `AssessmentTools.jl` with standard empirical and management procedures:
+These modular capabilities enrich `TethysPop.jl` with standard empirical and management procedures:
 - **Empirical Diagnostics**: Catch curves and depletion methods provide quick checks and priors independent of complex likelihood spaces.
 - **Data Preprocessing**: Age-Length Keys automate conversion of abundant survey length frequencies into age compositions.
 - **Closed-Loop Management**: Precautionary HCRs and TAC stabilizers enable Management Strategy Evaluation (MSE) directly within native Julia.

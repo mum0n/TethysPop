@@ -8,8 +8,8 @@ using InteractiveUtils
 begin
     import Pkg
     Pkg.activate(normpath(joinpath(@__DIR__, "..")))
-    using AssessmentTools
-    using AssessmentTools.DelayDifferential
+    using TethysPop
+    using TethysPop.DelayDifferential
     using Parquet2
     using DataFrames
     using UnicodePlots
@@ -57,7 +57,7 @@ process deviation about the deterministic state, and links biomass to the survey
 with a lognormal observation model.
 
 **Estimation.** Three engines run on the same Turing model object via
-`AssessmentTools.InferenceBridge`: `fit_map` (MAP point estimate, `Optim` L-BFGS),
+`TethysPop.InferenceBridge`: `fit_map` (MAP point estimate, `Optim` L-BFGS),
 `sample_posterior` (NUTS chains), and `fit_vi` (variational inference). The model is
 written once; no likelihood code is duplicated per engine.
 

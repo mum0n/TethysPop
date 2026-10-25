@@ -10,7 +10,7 @@
 # ------------------------------------------------------------------------------------
 
 """
-    AssessmentTools.StockSynthesis
+    TethysPop.StockSynthesis
 
 Size-structured and age-structured stock assessment framework (Stock Synthesis style):
 - Length-based and age-based population dynamics

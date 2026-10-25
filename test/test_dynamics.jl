@@ -1,5 +1,5 @@
 using Test
-using AssessmentTools
+using TethysPop
 using LinearAlgebra
 using Statistics
 using TOML

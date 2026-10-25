@@ -139,8 +139,8 @@ To begin, define starting directories and the example data (source: FAO tutorial
 #| eval: false 
 #| output: false
 
-using AssessmentTools
-using AssessmentTools.CohortAnalysis
+using TethysPop
+using TethysPop.CohortAnalysis
 
 # Model methods: popes_cohort_analysis, standard_vpa, adapt_vpa,
 # bayesian_cohort_analysis, bayesian_adapt_vpa, and plot_state_variables

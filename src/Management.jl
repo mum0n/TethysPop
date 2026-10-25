@@ -1,7 +1,7 @@
 # Module wrapper for fisheries management procedures and harvest control rules
 
 """
-    AssessmentTools.Management
+    TethysPop.Management
 
 Harvest control rules (HCR) and management procedure components:
 - Precautionary piecewise-linear hockey-stick HCR with limit and trigger thresholds.

@@ -1,5 +1,5 @@
 # Continuous-time logistic biomass dynamics.
-# Read by `AssessmentTools.ContinuousBiomassDynamics.load_continuous_biomass_config`.
+# Read by `TethysPop.ContinuousBiomassDynamics.load_continuous_biomass_config`.
 # Every key is required; a missing key raises rather than silently defaulting.
 #
 # The discrete and continuous logistic forms are the same model at different time

@@ -1,5 +1,5 @@
 # ------------------------------------------------------------------------------------
-# AssessmentTools I/O: Native TOML and CSV dataset loader and report writers.
+# TethysPop I/O: Native TOML and CSV dataset loader and report writers.
 # ------------------------------------------------------------------------------------
 
 using ..Config

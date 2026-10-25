@@ -1,24 +1,9 @@
 """
-    AssessmentTools
+    TethysPop
 
-A modular fisheries stock assessment and management analysis toolkit in native Julia.
-
-# Submodules
-- `StatisticalCatchAtAge`: Full age-structured statistical stock synthesis framework
-  with automatic differentiation, phased optimization, and reference points.
-- `BiomassDynamics`: Surplus production and discrete logistic models with seasonal
-  survey calibrations and classical Schaefer MSY reference points.
-- `CohortAnalysis`: Backward cohort reconstruction, Pope's cohort analysis, and exact
-  virtual population analysis (VPA).
-- `DelayDifferential`: Multi-stage continuous delay differential equation (DDE) models
-  with reproductive lag dynamics and intra-annual seasonal resolution.
-- `Empirical`: Standalone non-parametric and regression-based methods including catch curves,
-  Chapman-Robson survival estimators, Leslie/DeLury depletion models, and Age-Length Keys.
-- `Management`: Harvest Control Rules (HCR) and interannual TAC change stabilizers.
-- `StockSynthesis`: Size-structured stock assessment with multiple likelihoods,
-  size compositions, and multi-series data integration.
+A modular fisheries stock assessment, population dynamics, and management analysis toolkit in native Julia.
 """
-module AssessmentTools
+module TethysPop
 
 # Shared configuration accessors: every user-level parameter is read from a config
 # file through this module, and missing keys raise rather than falling back.
@@ -127,5 +112,6 @@ include("visualization.jl")
 export mohn_rho, RetrospectiveResult, retrospective_analysis
 export plot_trajectory, plot_trajectory!, plot_state_variables, plot_retrospective
 export plot_fishery_predictions, plot_fishery_footprint
+export TethysPop
 
-end # module AssessmentTools
+end # module TethysPop

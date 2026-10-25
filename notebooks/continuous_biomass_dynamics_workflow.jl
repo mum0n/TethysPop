@@ -8,7 +8,7 @@ using InteractiveUtils
 md"""
 # Continuous-Time Logistic Biomass Dynamics
 
-This notebook runs the **`AssessmentTools.ContinuousBiomassDynamics`** submodule: the
+This notebook runs the **`TethysPop.ContinuousBiomassDynamics`** submodule: the
 logistic surplus production model carried in continuous time, so removals can enter at
 their actual timing and the trajectory between removals is resolved.
 
@@ -43,7 +43,7 @@ is held constant over the step.
 
 ### Relationship to the discrete model
 
-The discrete map in `AssessmentTools.BiomassDynamics`,
+The discrete map in `TethysPop.BiomassDynamics`,
 
 ```math
 B_{t+1} = \max(0, B_t + r B_t (1 - B_t/K) - C_t),
@@ -84,8 +84,8 @@ code.
 """
 
 # ╔═╡ 30000003-0000-0000-0000-000000000003
-using AssessmentTools
-using AssessmentTools.ContinuousBiomassDynamics
+using TethysPop
+using TethysPop.ContinuousBiomassDynamics
 using LinearAlgebra, Statistics, Random
 
 # ╔═╡ 30000004-0000-0000-0000-000000000004
@@ -207,7 +207,7 @@ posterior via NUTS, and variational inference via `AdvancedVI`.
 """
 
 # ╔═╡ 30000014-0000-0000-0000-000000000014
-using AssessmentTools.InferenceBridge
+using TethysPop.InferenceBridge
 using DynamicPPL, LogDensityProblems
 
 # ╔═╡ 30000015-0000-0000-0000-000000000015

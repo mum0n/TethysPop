@@ -1,5 +1,5 @@
 using Test
-using AssessmentTools
+using TethysPop
 using LinearAlgebra
 using ForwardDiff
 
@@ -16,7 +16,7 @@ using ForwardDiff
         V = [0.5 0.8 1.0 0.9 0.7; 0.3 0.6 0.9 1.0 0.8]
         na = [1000.0, 800.0, 600.0, 400.0, 200.0]
         wa = [0.5, 0.8, 1.2, 1.5, 1.8]
-        ft = AssessmentTools.solve_baranov_f(ct, m, V, na, wa)
+        ft = TethysPop.solve_baranov_f(ct, m, V, na, wa)
 
         # Reconstruct catch from estimated F
         ba = na .* wa
@@ -33,7 +33,7 @@ using ForwardDiff
             dir = joinpath(@__DIR__, "..", "data", "silverhake")
         if isdir(dir)
             model = StockModel(dir)
-            ctx = AssessmentTools.StatisticalCatchAtAge.PhaseContext(1, false)
+            ctx = TethysPop.StatisticalCatchAtAge.PhaseContext(1, false)
             x = copy(model.x0)
             f_val = model(x, ctx)
             @test isfinite(f_val)
@@ -79,7 +79,7 @@ using ForwardDiff
         f_tangent(x) = (x - 2.0)^2
         # Bisection would fail; secant should find it
         try
-            r = AssessmentTools.Solvers.solve_scalar_root(f_tangent, 2.0; lower = 0.0, upper = 5.0)
+            r = TethysPop.Solvers.solve_scalar_root(f_tangent, 2.0; lower = 0.0, upper = 5.0)
             @test isapprox(r, 2.0, atol = 1e-6)
         catch e
             @test true
@@ -87,7 +87,7 @@ using ForwardDiff
 
         # Normal case: sign change in bracket
         f_normal(x) = x - 3.0
-        r = AssessmentTools.Solvers.solve_scalar_root(f_normal, 2.0; lower = 0.0, upper = 5.0)
+        r = TethysPop.Solvers.solve_scalar_root(f_normal, 2.0; lower = 0.0, upper = 5.0)
         @test isapprox(r, 3.0, atol = 1e-8)
     end
 
@@ -97,19 +97,19 @@ using ForwardDiff
     @testset "CubicSpline uniform nodes" begin
         x_uniform = collect(range(0.0, 1.0, length = 5))
         y = [1.0, 2.0, 1.5, 3.0, 2.5]
-        s = AssessmentTools.StatisticalCatchAtAge.CubicSpline(x_uniform, y)
+        s = TethysPop.StatisticalCatchAtAge.CubicSpline(x_uniform, y)
         @test s(0.5) isa Real
 
         # Non-uniform should error
         x_nonuniform = [0.0, 0.2, 0.5, 0.9, 1.0]
-        @test_throws ErrorException AssessmentTools.StatisticalCatchAtAge.CubicSpline(x_nonuniform, y)
+        @test_throws ErrorException TethysPop.StatisticalCatchAtAge.CubicSpline(x_nonuniform, y)
     end
 
     # ------------------------------------------------------------------
     # Test survivorship guard (issue 2.6)
     # ------------------------------------------------------------------
     @testset "Survivorship M=0 guard" begin
-        lx = AssessmentTools.StatisticalCatchAtAge.survivorship(0.0, 5; plus_group = true)
+        lx = TethysPop.StatisticalCatchAtAge.survivorship(0.0, 5; plus_group = true)
         @test all(isfinite.(lx))
         @test lx[1] == 1.0
     end

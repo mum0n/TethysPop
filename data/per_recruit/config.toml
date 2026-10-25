@@ -1,5 +1,5 @@
 # Yield- and spawning-biomass-per-recruit configuration.
-# Read by `AssessmentTools.PerRecruit.load_per_recruit_config`.
+# Read by `TethysPop.PerRecruit.load_per_recruit_config`.
 # Every key is required; a missing key raises rather than silently defaulting.
 
 [recruits]

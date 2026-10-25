@@ -923,8 +923,8 @@ These directories need to be defined.
 #| eval: false 
 #| output: false
 
-using AssessmentTools
-using AssessmentTools.DelayDifferential
+using TethysPop
+using TethysPop.DelayDifferential
 
 # Model methods: default_snowcrab_dde_config, simulate_dde_system,
 # bayesian_delay_differential_model, simulate_delay_difference,

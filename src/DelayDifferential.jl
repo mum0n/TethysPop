@@ -3,7 +3,7 @@
 # ------------------------------------------------------------------------------------
 
 """
-    AssessmentTools.DelayDifferential
+    TethysPop.DelayDifferential
 
 Continuous size- and stage-structured delay differential population dynamics:
 - Multi-stage coupled DDE systems with developmental and maternal reproductive delay lags.

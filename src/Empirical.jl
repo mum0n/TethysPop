@@ -1,7 +1,7 @@
 # Module wrapper for empirical fisheries assessment methods
 
 """
-    AssessmentTools.Empirical
+    TethysPop.Empirical
 
 Empirical assessment methods for direct data diagnostics without complex likelihood models:
 - Chapman-Robson (1960) MVUE total mortality and survival estimation.

@@ -8,8 +8,8 @@ using InteractiveUtils
 begin
     import Pkg
     Pkg.activate(normpath(joinpath(@__DIR__, "..")))
-    using AssessmentTools
-    using AssessmentTools.CohortAnalysis
+    using TethysPop
+    using TethysPop.CohortAnalysis
     using LinearAlgebra
     using UnicodePlots
 end
@@ -18,7 +18,7 @@ end
 md"""
 # Cohort Analysis, Virtual Population Analysis (VPA) & ADAPT
 
-This notebook demonstrates historical stock reconstruction using the **`AssessmentTools.CohortAnalysis`** submodule.
+This notebook demonstrates historical stock reconstruction using the **`TethysPop.CohortAnalysis`** submodule.
 
 ### Methodological Concept & Analytical Assumptions
 1. **Backward Cohort Recursion**:

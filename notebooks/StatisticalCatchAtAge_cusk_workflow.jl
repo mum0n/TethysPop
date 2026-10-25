@@ -7,10 +7,10 @@ using InteractiveUtils
 # ╔═╡ 10000001-0000-0000-0000-000000000002
 begin
     import Pkg
-    # Activate the AssessmentTools package environment
+    # Activate the TethysPop package environment
     Pkg.activate(normpath(joinpath(@__DIR__, "..")))
-    using AssessmentTools
-    using AssessmentTools.StatisticalCatchAtAge
+    using TethysPop
+    using TethysPop.StatisticalCatchAtAge
     using LinearAlgebra
     using Statistics
     using Printf
@@ -18,11 +18,11 @@ end
 
 # ╔═╡ 10000001-0000-0000-0000-000000000001
 md"""
-# AssessmentTools — Cusk Assessment Workflow
+# TethysPop — Cusk Assessment Workflow
 
 This notebook demonstrates the complete stock assessment workflow for the
 **Scotian Shelf Cusk (*Brosme brosme*, 4VWX5Z)** benchmark assessment using the modular
-Julia `AssessmentTools` package.
+Julia `TethysPop` package.
 
 ### Assessment Characteristics & Analytical Assumptions
 1. **Long-lived Demersal Gadoid Dynamics**:
@@ -93,7 +93,7 @@ silver hake, configured for cusk from `data/cusk/` (`data.dat`, `control.ctl`,
 
 **Estimation.** As with silver hake, the same model can be estimated with MAP
 (`fit_map`), NUTS (`sample_posterior`) or variational inference (`fit_vi`) through
-`AssessmentTools.InferenceBridge`.
+`TethysPop.InferenceBridge`.
 """
 
 # ╔═╡ 10000001-0000-0000-0000-000000000003
@@ -206,7 +206,7 @@ begin
 
     (
         Metric = ["B0 (kt)", "Bmsy (kt)", "MSY (kt)", "Fmsy", "Umsy (Julia)"],
-        AssessmentTools = [
+        TethysPop = [
             round(ref_cusk.bo; digits = 4),
             round(ref_cusk.bmsy; digits = 4),
             round(sum(ref_cusk.msy); digits = 4),
@@ -302,21 +302,36 @@ md"""
 
 Export annual trajectories and multi-dimensional population arrays directly into
 Apache Parquet and chunked Zarr array storage formats.
+
+> ⚠️ **WARNING: STORE OVERWRITE HAZARD**
+>
+> Executing storage export will overwrite existing lakehouse / parquet / Zarr files:
+> `trajectories.parquet` and `state.zarr`.
+> By default, `run_model = false` (or `overwrite_store = false`) to prevent accidental
+> overwrites of existing store files. Toggle `run_model = true` only when an explicit export is intended.
 """
+
+# ╔═╡ 10000001-0000-0000-0000-000000000020
+run_model = false
 
 # ╔═╡ 10000001-0000-0000-0000-000000000016
 begin
     pq_cusk = joinpath(cusk_dir, "trajectories.parquet")
     zarr_cusk = joinpath(cusk_dir, "state.zarr")
     
-    write_parquet(pq_cusk, model_cusk, x_sol_cusk)
-    write_zarr(zarr_cusk, model_cusk, x_sol_cusk)
+    if run_model
+        @info "Manual run requested. Overwriting store files..."
+        write_parquet(pq_cusk, model_cusk, x_sol_cusk)
+        write_zarr(zarr_cusk, model_cusk, x_sol_cusk)
+    end
     
     (
         Parquet_File = pq_cusk,
-        Parquet_Bytes = filesize(pq_cusk),
+        Parquet_Exists = isfile(pq_cusk),
+        Parquet_Bytes = isfile(pq_cusk) ? filesize(pq_cusk) : 0,
         Zarr_Store = zarr_cusk,
-        Status = "Saved Successfully"
+        Zarr_Exists = ispath(zarr_cusk),
+        Status = run_model ? "Overwritten / Saved Successfully" : "Loaded from store (write skipped)"
     )
 end
 
@@ -355,5 +370,6 @@ end
 # ╠═10000001-0000-0000-0000-000000000013
 # ╠═10000001-0000-0000-0000-000000000014
 # ╠═10000001-0000-0000-0000-000000000015
+# ╠═10000001-0000-0000-0000-000000000020
 # ╠═10000001-0000-0000-0000-000000000016
 # ╠═00000000-0000-0000-0000-000000000000

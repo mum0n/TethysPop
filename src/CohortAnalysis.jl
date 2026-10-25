@@ -3,7 +3,7 @@
 # ------------------------------------------------------------------------------------
 
 """
-    AssessmentTools.CohortAnalysis
+    TethysPop.CohortAnalysis
 
 Cohort reconstruction and Virtual Population Analysis:
 - Pope's (1972) backward cohort reconstruction approximation.

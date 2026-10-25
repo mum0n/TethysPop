@@ -1,5 +1,5 @@
 # Stage-structured (Lefkovitch) population configuration.
-# Read by `AssessmentTools.StageMatrix.load_stage_matrix_config`.
+# Read by `TethysPop.StageMatrix.load_stage_matrix_config`.
 # Every key is required; a missing key raises rather than silently defaulting.
 
 [stages]

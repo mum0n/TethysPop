@@ -129,11 +129,11 @@ Estimation has been attempted by various methods:
 
 All approaches have issues with stability, especially when used with least-squares or unconditioned Maximum Likelihood methods.
 
-The current state of the art is to use Bayesian state-space methods to help stabilize and rationalize parameter estimates. The native Julia implementation of these models is provided in `AssessmentTools.BiomassDynamics` and visual diagnostics via `AssessmentTools.plot_state_variables` and `plot_fishery_predictions`:
+The current state of the art is to use Bayesian state-space methods to help stabilize and rationalize parameter estimates. The native Julia implementation of these models is provided in `TethysPop.BiomassDynamics` and visual diagnostics via `TethysPop.plot_state_variables` and `plot_fishery_predictions`:
 
 ```{julia}
-using AssessmentTools
-using AssessmentTools.BiomassDynamics
+using TethysPop
+using TethysPop.BiomassDynamics
 
 # Simulate forward logistic dynamics with observational noise
 years = collect(2000.0:2024.0)

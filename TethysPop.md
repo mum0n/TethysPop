@@ -1,6 +1,6 @@
-# AssessmentTools.jl API Specification, Method Reference, and Design Review
+# TethysPop.jl API Specification, Method Reference, and Design Review
 
-`AssessmentTools.jl` is a modular fisheries stock assessment and management toolkit developed in Julia. This document details the software architecture, core data structures, mathematical definitions, expected data schemas, and API contracts across all submodules. Sections 1–10 are the API specification; sections 11–14 are the method reference (assumptions, strengths, and weaknesses for each model), the findings from the deep-dive review, the nomenclature that applies throughout, and how the package is verified.
+`TethysPop.jl` is a modular fisheries stock assessment and management toolkit developed in Julia. This document details the software architecture, core data structures, mathematical definitions, expected data schemas, and API contracts across all submodules. Sections 1–10 are the API specification; sections 11–14 are the method reference (assumptions, strengths, and weaknesses for each model), the findings from the deep-dive review, the nomenclature that applies throughout, and how the package is verified.
 
 ---
 
@@ -9,7 +9,7 @@
 The package exposes nine specialized functional namespaces, plus two shared infrastructure modules:
 
 ```
-AssessmentTools
+TethysPop
 ├── Config              # Strict, typed configuration accessors. Missing keys raise
 │                       # rather than falling back to a compiled-in default.
 ├── Solvers             # The single Newton implementation, backed by Roots.jl
