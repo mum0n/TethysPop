@@ -73,10 +73,8 @@ function fit(m::StockModel; max_phase::Integer = m.layout.max_phase,
         sub_lb = L.lb[act_idx]
         sub_ub = L.ub[act_idx]
 
-        # Use LBFGS from Optim.jl. Bounds come from the control table via
-        # `ParameterLayout.lb` / `.ub`; the prior implementation left a phase's
-        # active parameters unconstrained, so estimates such as steepness or
-        # log R0 could land outside their bounds.
+        # Use box-constrained L-BFGS from Optim.jl with bounds from
+        # `ParameterLayout.lb` and `ParameterLayout.ub`.
         opt = Optim.Options(
             iterations = iterations,
             g_abstol = g_abstol,

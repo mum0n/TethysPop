@@ -217,7 +217,8 @@ using DynamicPPL, Turing
     rp = continuous_msy_reference_points(cfg_c)
     @test rp.bmsy ≈ cfg_c.k / 2
     @test rp.msy ≈ cfg_c.r * cfg_c.k / 4
-    @test rp.umsy ≈ 0.5
+    @test rp.fmsy ≈ cfg_c.r / 2
+    @test rp.umsy ≈ 1.0 - exp(-cfg_c.r / 2)
 
     tmp_c = mktempdir()
     bad = joinpath(tmp_c, "bad.toml")

@@ -44,20 +44,20 @@ md"""
 This Pluto notebook illustrates the complementary empirical and simulation methods in
 `TethysPop.jl`:
 
-1. **Catch Curves & Total Mortality ($Z$)**:
-   - Chapman and Robson (1960) minimum-variance unbiased estimator (MVUE) for annual survival $S$ and total mortality $Z = -\log(S)$ with closed-form standard errors.
-   - Linear catch curve regressions (both unweighted and Maceina & Bettoli 1998 weighted least squares).
-2. **Depletion Methods ($N_0$ and $q$)**:
-   - Leslie & Davis (1939) linear depletion estimator of initial abundance $N_0$ and catchability $q$ with delta-method variance.
-   - DeLury (1947) logarithmic depletion model.
-3. **Age-Length Key (ALK) Conversion**:
-   - Constructing conditional transition matrices $P(a \mid l)$ from aged subsamples.
-   - Expanding commercial or survey length-frequency distributions into age compositions.
-4. **Precautionary Harvest Control Rules (HCR) & Stabilizers**:
-   - Piecewise-linear hockey-stick HCR with limit and precautionary reference points ($B_{\mathrm{lim}}, B_{\mathrm{pa}}, F_{\mathrm{low}}, F_{\mathrm{target}}$).
-   - Interannual TAC change constraints ($\pm 15\%$ dampeners) to smooth quota volatility.
-5. **Integration with Integrated Catch-at-Age Assessment**:
-   - Applying empirical estimators directly to the internal Silver Hake and Cusk assessment data.
+- **Catch Curves and Total Mortality ($Z$)**:
+  - Chapman and Robson (1960) minimum-variance unbiased estimator (MVUE) for annual survival $S$ and total mortality $Z = -\log(S)$ with closed-form standard errors.
+  - Linear catch curve regressions (unweighted and Maceina & Bettoli 1998 weighted least squares).
+- **Depletion Methods ($N_0$ and $q$)**:
+  - Leslie & Davis (1939) linear depletion estimator of initial abundance $N_0$ and catchability $q$ with delta-method variance.
+  - DeLury (1947) logarithmic depletion model.
+- **Age-Length Key (ALK) Conversion**:
+  - Constructing conditional transition matrices $P(a \mid l)$ from aged subsamples.
+  - Expanding commercial or survey length-frequency distributions into age compositions.
+- **Precautionary Harvest Control Rules (HCR) and Stabilizers**:
+  - Piecewise-linear hockey-stick HCR with limit and precautionary reference points ($B_{\mathrm{lim}}, B_{\mathrm{pa}}, F_{\mathrm{low}}, F_{\mathrm{target}}$).
+  - Interannual TAC change constraints ($\pm 15\%$ dampeners) to limit quota volatility.
+- **Integration with Statistical Catch-at-Age Assessment**:
+  - Applying empirical estimators directly to the internal Silver Hake and Cusk assessment datasets.
 
 ## Method, assumptions, strengths, weaknesses
 
@@ -80,8 +80,8 @@ This Pluto notebook illustrates the complementary empirical and simulation metho
 - **Assumptions.** The surveyed stock is closed aside from the modelled removal; `q` is
   constant; survey timing is consistent.
 - **Strengths.** Few data required; gives usable `N0` and `q` with honest uncertainty.
-- **Weaknesses.** No handles density dependence, migration, or catch-rate
-  hyperstability/hyperdepletion, all of which are common.
+- **Weaknesses.** Does not handle density dependence, migration, or catch-rate
+  hyperstability/hyperdepletion.
 
 ### Age-length keys (`src/age_length_key.jl`)
 - **Method.** `compute_alk_matrix` builds the conditional matrix `P(a | l)` from aged
@@ -115,7 +115,7 @@ model-based estimates can be compared on identical data.
 # ╔═╡ 00000003-0000-0000-0000-000000000003
 md"""
 ---
-## 1. Catch Curves & Chapman-Robson Mortality Estimation
+## Catch Curves and Chapman-Robson Mortality Estimation
 
 In empirical fisheries analysis, catch curve methods provide direct estimates of total instantaneous mortality $Z$ and annual survival $S$ from age-composition data on the descending limb (ages $\ge a_{\mathrm{rec}}$).
 
@@ -147,13 +147,13 @@ begin
     # Calculate average catch-at-age across all sampled years
     mean_catch_at_age = vec(mean(ac.obs, dims = 1)) .* 1000.0
 
-    # 1. Chapman-Robson estimator
+    # Chapman-Robson estimator
     cr_est = chapman_robson(ages_vec, mean_catch_at_age)
 
-    # 2. Linear catch curve (unweighted)
+    # Linear catch curve (unweighted)
     cc_unweighted = catch_curve_linear(ages_vec, mean_catch_at_age; weighted = false)
 
-    # 3. Linear catch curve (weighted by sample catch count)
+    # Linear catch curve (weighted by sample catch count)
     cc_weighted = catch_curve_linear(ages_vec, mean_catch_at_age; weighted = true)
 
     (
@@ -172,7 +172,7 @@ end
 # ╔═╡ 00000003-0000-0000-0000-000000000005
 md"""
 ---
-## 2. Depletion Methods (Leslie & DeLury Estimators)
+## Depletion Methods (Leslie and DeLury Estimators)
 
 When a stock experiences intensive removals over a short period without substantial recruitment or natural mortality, depletion methods estimate initial abundance $N_0$ and catchability $q$ directly from catch and effort time series.
 
@@ -229,7 +229,7 @@ end
 # ╔═╡ 00000003-0000-0000-0000-000000000007
 md"""
 ---
-## 3. Age-Length Key (ALK) Expansion
+## Age-Length Key (ALK) Expansion
 
 Surveys and commercial sampling often measure lengths for thousands of fish, but age determinations (from otoliths) are expensive and performed on smaller stratified subsamples. The Age-Length Key converts lengths to age compositions.
 
@@ -268,7 +268,7 @@ end
 # ╔═╡ 00000003-0000-0000-0000-000000000009
 md"""
 ---
-## 4. Precautionary Harvest Control Rules (HCR) & TAC Dampening
+## Precautionary Harvest Control Rules (HCR) and TAC Dampening
 
 Standard management procedures evaluate target fishing mortalities using a hockey-stick
 decision rule parameterized by limit ($B_{\mathrm{lim}}$) and precautionary ($B_{\mathrm{pa}}$) biomass reference points.
@@ -319,7 +319,7 @@ end
 # ╔═╡ 00000003-0000-0000-0000-000000000011
 md"""
 ---
-## 5. Closed-Loop Management Strategy Evaluation (MSE) Simulation
+## Closed-Loop Management Strategy Evaluation (MSE) Simulation
 
 Simulate closed-loop feedback management over a 20-year horizon combining stochastic biological production, observation error, HCR decision-making, and TAC constraints:
 """
@@ -327,8 +327,8 @@ Simulate closed-loop feedback management over a 20-year horizon combining stocha
 # ╔═╡ 00000003-0000-0000-0000-000000000013
 md"""
 ---
-## 6. Summary & References
-These modular capabilities enrich `TethysPop.jl` with standard empirical and management procedures:
+## Summary and References
+These modules extend `TethysPop.jl` with standard empirical and management procedures:
 - **Empirical Diagnostics**: Catch curves and depletion methods provide quick checks and priors independent of complex likelihood spaces.
 - **Data Preprocessing**: Age-Length Keys automate conversion of abundant survey length frequencies into age compositions.
 - **Closed-Loop Management**: Precautionary HCRs and TAC stabilizers enable Management Strategy Evaluation (MSE) directly within native Julia.

@@ -6,10 +6,17 @@
 """
     CubicSpline(x, y; yp1 = 0.0, ypn = 0.0)
 
-Cubic spline interpolation of `y` over knots `x` powered by `Interpolations.jl`
-with clamped flat boundary conditions (`Flat(OnGrid())`). Requires uniformly
-spaced knots for ForwardDiff AD compatibility. Non-uniform grids are not supported.
+Constructs a cubic spline interpolant of `y` over uniformly spaced knots `x` via
+`Interpolations.jl` with flat boundary conditions (`Flat(OnGrid())`). Uniform knot
+spacing is enforced to preserve `ForwardDiff.jl` automatic differentiation compatibility.
 
+# Inputs
+- `x`: Strictly uniform vector of at least 2 knot locations.
+- `y`: Ordinate values at knots `x` (generic in element type for dual numbers).
+- `yp1`, `ypn`: Optional endpoint derivative keywords retained for interface consistency.
+
+# Outputs
+- `Interpolations` cubic spline interpolant object.
 """
 function CubicSpline end
 

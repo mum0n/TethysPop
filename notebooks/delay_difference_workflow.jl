@@ -21,77 +21,50 @@ md"""
 
 This interactive workflow illustrates the integration of the **Deriso-Schnute delay-difference model** with male recruitment generated from the **continuous multi-stage delay differential equation (DDE)** model.
 
-### Methodological Concept & Analytical Assumptions
-1. **Coupling Structured Continuous & Discrete Dynamics**:
-   - The continuous 6-stage delay differential model resolves developmental lags ($\tau \in \{7, 8, 9\}$ years), inter-instar moult transitions, and habitat mortality.
-   - Male recruitment just before entry into the fishable component (stage $M_1$ / instar 12 approaching commercial knife-edge $M_0$ [$\ge 95\text{ mm}$ carapace width]) is extracted annually from the continuous solution.
-2. **Deriso-Schnute Age-Structured Delay-Difference**:
-   - Reconstructs fishable biomass $B_t$ and total numbers $N_t$ using the Ford-Brody growth model and annual survival $s = \exp(-M)$:
-     $$N_{t+1} = s (N_t - C_t) + R_{t+1}$$
-     $$B_{t+1} = s \alpha (N_t - C_t) + s \rho (B_t - Y_t) + w_k R_{t+1}$$
-   - where $\rho$ is the Brody growth coefficient, $\alpha = w_k - \rho w_{k-1}$, and $w_k$ is the mean body weight at entry into the fishable component.
-3. **Biological Consistency**:
-   - Connects fine-scale intra-annual continuous developmental dynamics to coarse annual management and harvest control projections without loss of demographic information.
-4. **Bayesian State-Space Formulation**:
-   - Propagates latent state variables $B_t$ and $N_t$ with lognormal process variation and fits against survey observations with informative priors on biological survival $s$, carrying capacity, and catchability $q$.
+### Methodological Concept and Analytical Assumptions
+- **Coupling Structured Continuous and Discrete Dynamics**:
+  The continuous 6-stage delay differential model resolves developmental lags ($\tau \in \{7, 8, 9\}$ years), inter-instar moult transitions, and habitat mortality. Male recruitment just before entry into the fishable component (stage $M_1$, instar 12 approaching commercial knife-edge $M_0$ [$\ge 95\text{ mm}$ carapace width]) is extracted annually from the continuous solution.
+- **Deriso-Schnute Age-Structured Delay-Difference**:
+  Reconstructs fishable biomass $B_t$ and total numbers $N_t$ using the Ford-Brody growth model and annual survival $s = \exp(-M)$ via `delay_difference_step` (`src/delay_difference.jl`):
+  $$N_{t+1} = s (N_t - C_t) + R_{t+1}$$
+  $$B_{t+1} = s \alpha (N_t - C_t) + s \rho (B_t - Y_t) + w_k R_{t+1}$$
+  where $\rho$ is the Brody growth coefficient, $\alpha = w_k - \rho w_{k-1}$, and $w_k$ is the mean body weight at entry into the fishable component.
+- **Bayesian State-Space Formulation**:
+  Propagates latent state variables $B_t$ and $N_t$ with lognormal process variation and fits survey observations with priors on survival $s$, initial biomass $B_0$, and catchability $q$. Three engines (`fit_map`, `sample_posterior`, `fit_vi`) operate on the same `Turing` model object via `TethysPop.InferenceBridge`.
 
 ### Key References
 - Deriso, R.B. (1980). Harvesting strategies and parameter estimation for an age-structured model. *Can. J. Fish. Aquat. Sci.*, 37(2): 268–282.
 - Schnute, J. (1985). A general theory for fishery modeling. *Can. J. Fish. Aquat. Sci.*, 42(3): 414–429.
 - Choi, J.S. (2024). Continuous size-structured delay differential models for snow crab (*Chionoecetes opilio*) fisheries assessment. *DFO Can. Sci. Advis. Sec. Res. Doc.* 2024/nnn.
 
-## Method, assumptions, strengths, weaknesses
-
-**Method.** Biomass $B_t$ and numbers $N_t$ are propagated by `delay_difference_step`
-(`src/delay_difference.jl`), the single definition of the transition:
-
-```
-next_b = (s + alpha * b / k) * b - alpha * s * b^2 / k - c
-next_n = n + (alpha / k) * (next_b - b)
-```
-
-with $s = \exp(-M)$ annual survival, Ford-Brody coefficients $\rho$ and
-$\alpha = w_k - \rho\, w_{k-1}$, $k$ the carrying capacity, and $c$ the catch.
-The state-space form declares priors on $s$, $B_0$ and $q$, draws a lognormal
-process deviation about the deterministic state, and links biomass to the survey
-with a lognormal observation model.
-
-**Estimation.** Three engines run on the same Turing model object via
-`TethysPop.InferenceBridge`: `fit_map` (MAP point estimate, `Optim` L-BFGS),
-`sample_posterior` (NUTS chains), and `fit_vi` (variational inference). The model is
-written once; no likelihood code is duplicated per engine.
+### Assumptions, Strengths, and Weaknesses
 
 **Assumptions**
 - Annual time steps; within-year biomass variation is not resolved.
-- The deterministic recursion gives the conditional mean; process deviations are
-  lognormal and independent across years.
+- The deterministic recursion specifies the conditional mean; process deviations are lognormal and independent across years.
 - Survey catchability $q$ is constant over the fitted period.
-- No age structure or gear selectivity; recruitments are supplied directly unless a
-  stock-recruit link is conditioned.
-- The Ford-Brody growth coefficients $\rho$ and $\alpha$ are fixed input, not fitted.
+- No age structure or gear selectivity; recruitments are supplied exogenously unless coupled to a stock-recruit function.
+- Ford-Brody growth coefficients $\rho$ and $\alpha$ are fixed inputs rather than estimated parameters.
 
 **Strengths**
-- Few parameters; stable on short series with one abundance index.
-- One model definition serves both deterministic projection and Bayesian sampling.
-- Fast to fit, so it scales to many proposal scenarios.
+- Compact parameterisation suitable for short series with a single abundance index.
+- Shared transition function between deterministic projection and Bayesian state-space inference.
 
 **Weaknesses**
-- Cannot represent age structure or selective fishing mortality.
-- Recruitment is exogenous by default, so it cannot forecast stock-driven recovery.
-- The lognormal process assumption can over-smooth volatility in short series.
-- $s$ and $q$ are weakly identified separately when the abundance index is
-  uninformative; they should be profiled or given tighter priors.
+- Cannot represent age-specific selectivity or age-varying fishing mortality.
+- Exogenous recruitment prevents forecasting stock-driven recovery without coupling.
+- $s$ and $q$ are weakly identified separately when the abundance index lacks contrast.
 """
 
 # ╔═╡ 50000001-0000-0000-0000-000000000003
 md"""
-## 1. Simulate Continuous 6-Stage DDE System
+## Simulate Continuous 6-Stage DDE System
 Simulate the continuous multi-stage system over 15 years with seasonal fishery removals.
 """
 
 # ╔═╡ 50000001-0000-0000-0000-000000000004
 begin
-    dde_cfg = default_snowcrab_dde_config()
+    dde_cfg = load_dde_config(normpath(joinpath(@__DIR__, "..", "data", "snowcrab", "dde.toml")))
     sim_tspan = (0.0, 15.0) # 15-year simulation
     dt_step = 1.0 / 12.0     # monthly time step
     
@@ -117,7 +90,7 @@ end
 
 # ╔═╡ 50000001-0000-0000-0000-000000000005
 md"""
-## 2. Extract Annual Male Recruitment ($M_1$) Just Before Fishable Entry
+## Extract Annual Male Recruitment ($M_1$) Just Before Fishable Entry
 Extract annual abundance of instar 12 ($M_1$) males sampled annually just before entering the commercial size class ($M_0$).
 """
 
@@ -137,7 +110,7 @@ end
 
 # ╔═╡ 50000001-0000-0000-0000-000000000007
 md"""
-## 3. Configure and Run Deriso-Schnute Delay-Difference Dynamics
+## Configure and Run Deriso-Schnute Delay-Difference Dynamics
 Propagate fishable biomass and numbers using Deriso-Schnute equations driven by the extracted $M_1$ recruitment trajectory:
 """
 
@@ -173,7 +146,7 @@ end
 
 # ╔═╡ 50000001-0000-0000-0000-000000000009
 md"""
-## 4. Comparison Summary: Continuous DDE vs. Discrete Delay-Difference
+## Comparison Summary: Continuous DDE vs. Discrete Delay-Difference
 Compare the fishable stock state ($M_0$) under continuous intra-annual integration vs. the discrete delay-difference representation.
 """
 
@@ -193,8 +166,8 @@ end
 
 # ╔═╡ 50000001-0000-0000-0000-000000000011
 md"""
-## 5. Bayesian State-Space Delay-Difference Inference (Turing.jl)
-Fit the complimentary Bayesian state-space delay-difference model using `Turing.jl`:
+## Bayesian State-Space Delay-Difference Inference (Turing.jl)
+Fit the complementary Bayesian state-space delay-difference model using `Turing.jl`:
 - Estimates $B_0$, annual survival $s$, survey catchability $q$, process error $\sigma_p$, and observation error $\sigma_o$.
 - Employs Markov Chain Monte Carlo (MCMC) with NUTS (No-U-Turn Sampler) or prior predictive checks.
 """
@@ -224,7 +197,7 @@ end
 
 # ╔═╡ 50000001-0000-0000-0000-000000000013
 md"""
-## 6. State Variable Diagnostics & Visualizations
+## State Variable Diagnostics and Visualizations
 
 Visualize the reconstructed fishable biomass, numbers, and recruitment dynamics:
 """

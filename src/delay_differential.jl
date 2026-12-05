@@ -5,15 +5,20 @@
 # ------------------------------------------------------------------------------------
 
 """
-Configuration container for a multi-stage continuous delay differential equation (DDE) system:
-- `num_stages::Int`: Number of biological stages modeled (default: 6 for snow crab).
-- `lags::Vector{Float64}`: Constant development delay lags in years (e.g. `[7.0, 8.0, 9.0]`).
-- `k_carrying_capacity::Vector{Float64}`: Stage-specific asymptotic abundance bounds ``K_s``.
-- `natural_mortality::Vector{Float64}`: Baseline natural mortality rates ``d_s``.
-- `density_mortality::Vector{Float64}`: Density-dependent predation/competition mortality coefficients ``d_{2,s}``.
-- `transition_rates::Vector{Float64}`: Stage-to-stage annual moult transition rates ``v_s``.
-- `reproduction_weights_m::Vector{Float64}`: Immature male recruitment coefficients ``b_5``.
-- `reproduction_weights_f::Vector{Float64}`: Mature female recruitment coefficients ``b_6``.
+    DdeModelConfig
+
+Configuration container for a multi-stage continuous delay differential equation (DDE)
+system (Choi 2023).
+
+# Fields
+- `num_stages::Int`: Number of biological stages modeled (6 for snow crab).
+- `lags::Vector{Float64}`: Constant maternal developmental delay lags [yr] (e.g., `[7.0, 8.0, 9.0]`).
+- `k_carrying_capacity::Vector{Float64}`: Stage-specific carrying capacity scales ``K_s``.
+- `natural_mortality::Vector{Float64}`: Baseline first-order natural mortality rates ``d_s`` [``\\mathrm{yr}^{-1}``].
+- `density_mortality::Vector{Float64}`: Second-order habitat-crowding mortality coefficients ``d_{2,s}``.
+- `transition_rates::Vector{Float64}`: Inter-stage moult transition rates ``v_s`` [``\\mathrm{yr}^{-1}``].
+- `reproduction_weights_m::Vector{Float64}`: Male recruitment weights ``b_5`` across maternal lags.
+- `reproduction_weights_f::Vector{Float64}`: Female recruitment weights ``b_6`` across maternal lags.
 """
 struct DdeModelConfig
     num_stages::Int
@@ -117,43 +122,61 @@ Impulse removals applied by [`simulate_dde_system`](@ref) should target stage 1,
 the legal commercial class, and `extract_annual_recruitment` reports stage 2 by
 default, the newly recruitable class.
 """
+function _dde_derivatives_core(u::AbstractVector{<:Real},
+                               u_lag_1::AbstractVector{<:Real},
+                               u_lag_mat::AbstractVector{<:Real},
+                               K::AbstractVector{<:Real},
+                               d::AbstractVector{<:Real},
+                               d2::AbstractVector{<:Real},
+                               v::AbstractVector{<:Real},
+                               b5::AbstractVector{<:Real},
+                               b6::AbstractVector{<:Real},
+                               habitat_scalar::AbstractVector{<:Real})
+    n_stages = length(u)
+    T = promote_type(
+        eltype(u), eltype(u_lag_1), eltype(u_lag_mat),
+        eltype(K), eltype(d), eltype(d2), eltype(v), eltype(b5), eltype(b6),
+        eltype(habitat_scalar), Float64
+    )
+    du = zeros(T, n_stages)
+
+    # Losses to mortality: linear natural + quadratic density-dependent habitat crowding
+    dr = zeros(T, n_stages)
+    for s in 1:n_stages
+        h_val = max(1e-4, habitat_scalar[s])
+        dr[s] = d[s] * u[s] + (d2[s] * u[s]^2) / h_val
+    end
+
+    # Moult transition influxes from 1-year lags and outflows from current states
+    inflow = (v[1] * u_lag_1[2], v[2] * u_lag_1[3], v[3] * u_lag_1[4], v[4] * u_lag_1[5])
+    outflow = (v[1] * u[2], v[2] * u[3], v[3] * u[4], v[4] * u[5])
+
+    # Recruits from maternal lag (u is non-dimensionalized: u_s = N_s / K_s)
+    rec_m = dot(b5, u_lag_mat) * (K[6] / K[5])
+    rec_f = dot(b6, u_lag_mat)
+
+    # Non-dimensionalized stage dynamics
+    du[1] = inflow[1] * (K[2] / K[1]) - dr[1]
+    du[2] = inflow[2] * (K[3] / K[2]) - outflow[1] - dr[2]
+    du[3] = inflow[3] * (K[4] / K[3]) - outflow[2] - dr[3]
+    du[4] = inflow[4] * (K[5] / K[4]) - outflow[3] - dr[4]
+    du[5] = rec_m - outflow[4] - dr[5]
+    du[6] = rec_f - dr[6]
+
+    return du
+end
+
 function dde_derivatives(u::AbstractVector{<:Real},
                          u_lag_1::AbstractVector{<:Real},
                          u_lag_mat::AbstractVector{<:Real},
                          p::DdeModelConfig,
                          habitat_scalar::AbstractVector{<:Real} = ones(p.num_stages))
-    K = p.k_carrying_capacity
-    d = p.natural_mortality
-    d2 = p.density_mortality
-    v = p.transition_rates
-    b5 = p.reproduction_weights_m
-    b6 = p.reproduction_weights_f
-
-    du = zeros(Float64, p.num_stages)
-
-    # Losses to mortality: natural + density-dependent habitat space
-    dr = zeros(Float64, p.num_stages)
-    for s in 1:(p.num_stages)
-        h_val = max(1e-4, habitat_scalar[s])
-        dr[s] = d[s] * u[s] + (d2[s] * u[s]^2) / h_val
-    end
-
-    # Moult transition influxes from 1-year lags
-    tr = [v[1] * u_lag_1[2], v[2] * u_lag_1[3], v[3] * u_lag_1[4], v[4] * u_lag_1[5]]
-
-    # Recruits from maternal lag
-    rec_m = dot(b5, u_lag_mat) * (K[6] / K[5])
-    rec_f = dot(b6, u_lag_mat)
-
-    # Dynamics equations
-    du[1] = tr[1] * (K[2] / K[1]) - dr[1]
-    du[2] = tr[2] * (K[3] / K[2]) - tr[1] - dr[2]
-    du[3] = tr[3] * (K[4] / K[3]) - tr[2] - dr[3]
-    du[4] = tr[4] * (K[5] / K[4]) - tr[3] - dr[4]
-    du[5] = rec_m - tr[4] - dr[5]
-    du[6] = rec_f - dr[6]
-
-    return du
+    return _dde_derivatives_core(
+        u, u_lag_1, u_lag_mat,
+        p.k_carrying_capacity, p.natural_mortality, p.density_mortality,
+        p.transition_rates, p.reproduction_weights_m, p.reproduction_weights_f,
+        habitat_scalar
+    )
 end
 
 """
@@ -204,7 +227,8 @@ function _hermite_interpolate(t_target::Real, times::AbstractVector{<:Real},
     h11 = (s3 - s2) * h
 
     n_stages = size(states, 2)
-    u_interp = Vector{Float64}(undef, n_stages)
+    T = promote_type(eltype(states), eltype(derivatives), eltype(u_init), Float64)
+    u_interp = Vector{T}(undef, n_stages)
     for j in 1:n_stages
         u0 = states[i0, j]
         u1 = states[i1, j]
@@ -234,12 +258,13 @@ function simulate_dde_system(cfg::DdeModelConfig, tspan::Tuple{Real, Real};
     times = collect(t_start:dt:t_end)
     nt = length(times)
 
-    # Storage for states and derivatives across stages
+    # Storage for non-dimensionalized states (u_s = N_s / K_s) and derivatives
     states = zeros(Float64, nt, cfg.num_stages)
     derivs = zeros(Float64, nt, cfg.num_stages)
+    K = cfg.k_carrying_capacity
 
-    # Initialize history with equilibrium carrying capacity fractions
-    u_init = copy(cfg.k_carrying_capacity)
+    # Initialize history at carrying capacity (u_s = 1.0)
+    u_init = ones(Float64, cfg.num_stages)
     states[1, :] .= u_init
 
     # Compute initial derivative vector at t = t_start with u_lag = u_init
@@ -282,11 +307,11 @@ function simulate_dde_system(cfg::DdeModelConfig, tspan::Tuple{Real, Real};
         # Forward integration step
         u_next = max.(1e-6, u_curr .+ dt .* du)
 
-        # Check for pulse fishery removals occurring in this interval
+        # Check for pulse fishery removals occurring in this interval (convert to u_1 = N_1 / K_1)
         for (r_idx, r_time) in enumerate(removals_times)
             if t_curr <= r_time < t_curr + dt
                 # Remove legal commercial males (stage 1 / M0)
-                u_next[1] = max(1e-6, u_next[1] - removals_amount[r_idx])
+                u_next[1] = max(1e-6, u_next[1] - removals_amount[r_idx] / K[1])
             end
         end
 
@@ -308,7 +333,10 @@ function simulate_dde_system(cfg::DdeModelConfig, tspan::Tuple{Real, Real};
     end
     derivs[nt, :] .= dde_derivatives(states[nt, :], u_lag1_end, u_lag_mat_end, cfg)
 
-    return (time = times, states = states, stage_names = ["M0", "M1", "M2", "M3", "M4", "f_mat"])
+    # Convert non-dimensional trajectories back to physical units (N_s = K_s * u_s)
+    states_phys = states .* permutedims(K)
+
+    return (time = times, states = states_phys, stage_names = ["M0", "M1", "M2", "M3", "M4", "f_mat"])
 end
 
 """
@@ -364,32 +392,27 @@ Bayesian continuous multi-stage delay differential equation (DDE) population mod
     # Observation error standard deviation
     obs_sd ~ truncated(Normal(obs_cv, prior_obs_sd_sd), obs_sd_lower, obs_sd_upper)
 
-    # Re-scale baseline config
+    # Re-scale baseline parameters (AD-safe generic element type)
+    T = promote_type(typeof(k_scale), typeof(rec_scale), typeof(obs_sd), Float64)
     k_scaled = cfg.k_carrying_capacity .* k_scale
     b5_scaled = cfg.reproduction_weights_m .* rec_scale
     b6_scaled = cfg.reproduction_weights_f .* rec_scale
+    hab_ones = ones(Float64, nstages)
 
-    cur_cfg = DdeModelConfig(
-        cfg.num_stages,
-        cfg.lags,
-        k_scaled,
-        cfg.natural_mortality,
-        cfg.density_mortality,
-        cfg.transition_rates,
-        b5_scaled,
-        b6_scaled
-    )
-
-    # Forward integrate DDE system
+    # Forward integrate non-dimensionalized DDE system (u_s = N_s / K_s)
     t_start, t_end = tspan
     times = collect(t_start:dt:t_end)
     nt = length(times)
 
-    states = zeros(Float64, nt, cur_cfg.num_stages)
-    derivs = zeros(Float64, nt, cur_cfg.num_stages)
-    u_init = copy(cur_cfg.k_carrying_capacity)
+    states = zeros(T, nt, nstages)
+    derivs = zeros(T, nt, nstages)
+    u_init = ones(T, nstages)
     states[1, :] .= u_init
-    derivs[1, :] .= dde_derivatives(u_init, u_init, fill(u_init[6], length(cur_cfg.lags)), cur_cfg)
+    derivs[1, :] .= _dde_derivatives_core(
+        u_init, u_init, fill(u_init[6], length(cfg.lags)),
+        k_scaled, cfg.natural_mortality, cfg.density_mortality,
+        cfg.transition_rates, b5_scaled, b6_scaled, hab_ones
+    )
 
     for i in 1:(nt - 1)
         t_curr = times[i]
@@ -406,8 +429,8 @@ Bayesian continuous multi-stage delay differential equation (DDE) population mod
         end
 
         # Look up maternal reproductive lag
-        u_lag_mat = zeros(Float64, length(cur_cfg.lags))
-        for (k_idx, lag_val) in enumerate(cur_cfg.lags)
+        u_lag_mat = zeros(T, length(cfg.lags))
+        for (k_idx, lag_val) in enumerate(cfg.lags)
             t_lag_k = t_curr - lag_val
             if t_lag_k <= times[1]
                 u_lag_mat[k_idx] = u_init[6]
@@ -419,31 +442,36 @@ Bayesian continuous multi-stage delay differential equation (DDE) population mod
             end
         end
 
-        du = dde_derivatives(u_curr, u_lag1, u_lag_mat, cur_cfg)
+        du = _dde_derivatives_core(
+            u_curr, u_lag1, u_lag_mat,
+            k_scaled, cfg.natural_mortality, cfg.density_mortality,
+            cfg.transition_rates, b5_scaled, b6_scaled, hab_ones
+        )
         derivs[i, :] .= du
         u_next = max.(1e-6, u_curr .+ dt .* du)
 
         for (r_idx, r_time) in enumerate(removals_times)
             if t_curr <= r_time < t_curr + dt
-                u_next[1] = max(1e-6, u_next[1] - removals_amount[r_idx])
+                u_next[1] = max(1e-6, u_next[1] - removals_amount[r_idx] / k_scaled[1])
             end
         end
 
         states[i + 1, :] .= u_next
     end
 
-    # Observation likelihood for survey matches
+    # Convert to physical states and evaluate observation likelihood on survey_data
+    states_phys = states .* permutedims(k_scaled)
     for k in 1:nt_survey
         t_target = survey_times[k]
         idx_t = findmin(abs.(times .- t_target))[2]
         for s in 1:nstages
             y_obs = survey_data[k, s]
             if !ismissing(y_obs) && isfinite(y_obs) && y_obs > 0.0
-                mu_s = max(1e-6, prior_q0 + prior_q1 * states[idx_t, s])
-                y_obs ~ LogNormal(log(mu_s), obs_sd)
+                mu_s = max(1e-6, prior_q0 + prior_q1 * states_phys[idx_t, s])
+                survey_data[k, s] ~ LogNormal(log(mu_s), obs_sd)
             end
         end
     end
 
-    return (states = states, times = times, k_scale = k_scale, rec_scale = rec_scale)
+    return (states = states_phys, times = times, k_scale = k_scale, rec_scale = rec_scale)
 end

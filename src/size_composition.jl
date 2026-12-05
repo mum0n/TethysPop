@@ -125,7 +125,8 @@ end
 """
     dirichlet_multinomial_nll(obs, pred, n_eff) -> Float64
 
-Dirichlet-multinomial NLL via Distributions.jl.
+Dirichlet-multinomial negative log-likelihood evaluated via `SpecialFunctions.loggamma`,
+supporting arbitrary positive real effective sample sizes `n_eff`.
 """
 function dirichlet_multinomial_nll(obs::AbstractVector{<:Real}, pred::AbstractVector{<:Real},
                                    n_eff::Real)
@@ -137,19 +138,21 @@ function dirichlet_multinomial_nll(obs::AbstractVector{<:Real}, pred::AbstractVe
     pp > 0 || return Inf
     o ./= po
     p ./= pp
-    n = n_eff > 0 ? n_eff : po
-    alpha = n .* p
-    obs_counts = Int.(round.(o .* n))
-    dm = DirichletMultinomial(Int(n), alpha)
-    return -logpdf(dm, obs_counts)
+    n = n_eff > 0 ? Float64(n_eff) : po
+    x = n .* o
+    alpha = max.(n .* p, 1.0e-12)
+    alpha0 = sum(alpha)
+    ll = loggamma(n + 1.0) - sum(loggamma.(x .+ 1.0)) +
+         loggamma(alpha0) - loggamma(n + alpha0) +
+         sum(loggamma.(x .+ alpha) .- loggamma.(alpha))
+    return -ll
 end
-
-using Distributions
 
 """
     multinomial_nll(obs, pred; n_eff=0.0) -> Float64
 
-Multinomial negative log-likelihood. Delegates to Distributions.jl.
+Multinomial negative log-likelihood evaluated via `SpecialFunctions.loggamma`,
+supporting arbitrary positive real effective sample sizes `n_eff`.
 """
 function multinomial_nll(obs::AbstractVector{<:Real}, pred::AbstractVector{<:Real};
                          n_eff::Real = 0.0)
@@ -161,12 +164,11 @@ function multinomial_nll(obs::AbstractVector{<:Real}, pred::AbstractVector{<:Rea
     pp > 0 || return Inf
     o ./= po
     p ./= pp
-    n = n_eff > 0 ? n_eff : po
-    # Convert proportions back to counts for Multinomial
-    obs_counts = Int.(round.(o .* n))
-    pred_prop = p
-    mn = Multinomial(Int(n), pred_prop)
-    return -logpdf(mn, obs_counts)
+    n = n_eff > 0 ? Float64(n_eff) : po
+    x = n .* o
+    ll = loggamma(n + 1.0) - sum(loggamma.(x .+ 1.0)) +
+         sum(xi > 0.0 ? xi * log(max(pi, 1.0e-15)) : 0.0 for (xi, pi) in zip(x, p))
+    return -ll
 end
 
 """
@@ -193,11 +195,14 @@ function size_composition_residual(obs::AbstractVector{<:Real}, pred::AbstractVe
     elseif likelihood == :dirichlet_multinomial
         return dirichlet_multinomial_nll(obs, pred, n_eff)
     elseif likelihood == :lognormal
-        o = Float64.(obs); p = Float64.(pred)
-        po = sum(o); pp = sum(p)
+        o = Float64.(obs)
+        p = Float64.(pred)
+        po = sum(o)
+        pp = sum(p)
         po > 0 || return 0.0
         pp > 0 || return Inf
-        o ./= po; p ./= pp
+        o ./= po
+        p ./= pp
         nll = 0.0
         for i in eachindex(o)
             if o[i] > 0 && p[i] > 0

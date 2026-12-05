@@ -113,4 +113,11 @@ using ForwardDiff
         @test all(isfinite.(lx))
         @test lx[1] == 1.0
     end
+
+    @testset "solve_newton_vector unbounded default" begin
+        F(x) = [x[1]^2 - 4.0, x[2] - 3.0]
+        J(x) = [2.0 * x[1] 0.0; 0.0 1.0]
+        sol = TethysPop.Solvers.solve_newton_vector(F, J, [1.0, 1.0])
+        @test isapprox(sol, [2.0, 3.0], atol = 1e-9)
+    end
 end

@@ -1,11 +1,15 @@
-# Module wrapper for fisheries management procedures and harvest control rules
+# ------------------------------------------------------------------------------------
+# Module for harvest control rules and closed-loop management strategy evaluation.
+# ------------------------------------------------------------------------------------
 
 """
     TethysPop.Management
 
-Harvest control rules (HCR) and management procedure components:
-- Precautionary piecewise-linear hockey-stick HCR with limit and trigger thresholds.
-- Interannual TAC change constraints and stabilizers.
+Precautionary harvest control rules and closed-loop Management Strategy Evaluation (MSE):
+- Piecewise-linear hockey-stick harvest control rules parameterized by limit and
+  precautionary biomass thresholds.
+- Interannual TAC change constraints with precautionary limit-biomass overrides.
+- Closed-loop operating-model feedback simulation and Bayesian state-space feedback models.
 """
 module Management
 

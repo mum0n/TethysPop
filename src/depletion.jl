@@ -1,16 +1,20 @@
-# Population depletion estimation via Leslie and DeLury methods.
+# ------------------------------------------------------------------------------------
+# Population depletion estimation via Leslie and DeLury regression methods.
+# ------------------------------------------------------------------------------------
 
 """
-Result of Leslie depletion regression analysis.
+    LeslieResult
+
+Container for Leslie and Davis (1939) cumulative catch depletion regression results.
 
 # Fields
-- `n0::Float64`: Estimated initial abundance ``N_0``.
-- `q::Float64`: Estimated catchability coefficient ``q``.
-- `se_n0::Float64`: Approximate standard error of initial abundance ``\\mathrm{SE}(N_0)``.
+- `n0::Float64`: Estimated initial population abundance ``N_0``.
+- `q::Float64`: Estimated catchability coefficient ``q`` [``\\mathrm{effort}^{-1}``].
+- `se_n0::Float64`: Delta-method standard error of initial abundance ``\\mathrm{SE}(N_0)``.
 - `se_q::Float64`: Standard error of catchability ``\\mathrm{SE}(q)``.
 - `r2::Float64`: Coefficient of determination ``R^2``.
-- `cum_catch::Vector{Float64}`: Cumulative catch vector prior to each interval ``K_t``.
-- `cpue::Vector{Float64}`: Catch per unit effort ``\\mathrm{CPUE}_t``.
+- `cum_catch::Vector{Float64}`: Cumulative prior catch vector ``K_t``.
+- `cpue::Vector{Float64}`: Observed catch per unit effort ``\\mathrm{CPUE}_t = C_t / f_t``.
 """
 struct LeslieResult
     n0::Float64
@@ -23,15 +27,17 @@ struct LeslieResult
 end
 
 """
-Result of DeLury depletion regression analysis.
+    DeLuryResult
+
+Container for DeLury (1947) cumulative effort log-CPUE depletion regression results.
 
 # Fields
-- `n0::Float64`: Estimated initial abundance ``N_0``.
-- `q::Float64`: Estimated catchability coefficient ``q``.
-- `se_n0::Float64`: Approximate standard error of initial abundance ``\\mathrm{SE}(N_0)``.
+- `n0::Float64`: Estimated initial population abundance ``N_0``.
+- `q::Float64`: Estimated catchability coefficient ``q`` [``\\mathrm{effort}^{-1}``].
+- `se_n0::Float64`: Delta-method standard error of initial abundance ``\\mathrm{SE}(N_0)``.
 - `se_q::Float64`: Standard error of catchability ``\\mathrm{SE}(q)``.
 - `r2::Float64`: Coefficient of determination ``R^2``.
-- `cum_effort::Vector{Float64}`: Cumulative effort vector prior to midpoint of interval ``E_t``.
+- `cum_effort::Vector{Float64}`: Cumulative prior fishing effort vector ``E_t``.
 - `log_cpue::Vector{Float64}`: Natural logarithm of catch per unit effort ``\\log(\\mathrm{CPUE}_t)``.
 """
 struct DeLuryResult
@@ -49,31 +55,28 @@ end
                      effort_seq::AbstractVector{<:Real};
                      midpoint_adjustment::Bool = true) -> LeslieResult
 
-Estimate initial population abundance ``N_0`` and catchability ``q`` using Leslie's
-depletion method.
+Estimates initial abundance ``N_0`` and catchability ``q`` from sequential catch and
+effort observations using the Leslie and Davis (1939) linear depletion estimator.
 
 # Mathematical Formulation
-In a closed population experiencing removal without significant recruitment or natural
-mortality over a short period:
+For a closed population subject to sequential harvest removals ``C_t`` with negligible
+natural mortality, recruitment, or migration during the depletion window, remaining
+abundance at period ``t`` is ``N_t = N_0 - K_t``, where cumulative catch ``K_t`` with
+Braaten (1969) midpoint adjustment is:
 
-```math
-\\mathrm{CPUE}_t = \\frac{C_t}{f_t} = q N_t
-```
-where ``N_t = N_0 - K_t``, and ``K_t`` is the cumulative removals prior to time ``t``:
 ```math
 K_t = \\sum_{i=1}^{t-1} C_i + \\frac{1}{2} C_t
 ```
-(with midpoint adjustment) or ``K_t = \\sum_{i=1}^{t-1} C_i`` (without midpoint adjustment).
 
-Linear regression of ``y_t = \\mathrm{CPUE}_t`` on ``x_t = K_t`` yields:
+Assuming catch per unit effort is proportional to abundance (``\\mathrm{CPUE}_t = C_t / f_t = q N_t``):
+
 ```math
-y_t = \\alpha - \\beta x_t
+\\mathrm{CPUE}_t = q N_0 - q K_t = \\alpha - \\beta K_t
 ```
-where:
-```math
-q = \\beta, \\quad N_0 = \\frac{\\alpha}{\\beta}
-```
-The variance of ``N_0`` is approximated via the delta method:
+
+Linear regression yields ``q = \\beta`` and ``N_0 = \\alpha / \\beta``, with first-order
+delta-method variance:
+
 ```math
 \\mathrm{Var}(N_0) \\approx \\frac{1}{\\beta^2} \\mathrm{Var}(\\alpha) +
   \\frac{\\alpha^2}{\\beta^4} \\mathrm{Var}(\\beta) -
@@ -81,18 +84,20 @@ The variance of ``N_0`` is approximated via the delta method:
 ```
 
 # Inputs
-- `catch_seq`: Sequence of observed catch numbers or weights over consecutive intervals.
-- `effort_seq`: Sequence of observed nominal fishing effort.
-- `midpoint_adjustment`: If `true` (default), adds half of the current period catch to cumulative catch.
+- `catch_seq`: Vector of sequential catch removals ``C_t``.
+- `effort_seq`: Vector of sequential nominal fishing effort ``f_t > 0``.
+- `midpoint_adjustment`: If `true`, includes ``0.5 C_t`` in cumulative catch ``K_t``.
 
 # Outputs
-A [`LeslieResult`](@ref) containing point estimates and standard errors.
+- [`LeslieResult`](@ref) containing ``N_0``, ``q``, standard errors, ``R^2``, and series.
 
 # References
-- Leslie, P.H. and D.H.S. Davis. 1939. An attempt to determine the absolute number of
-  rats on a given area. J. Anim. Ecol. 8:94-113.
+- Leslie, P.H., and Davis, D.H.S. 1939. An attempt to determine the absolute number of
+  rats on a given area. *J. Anim. Ecol.* 8: 94–113.
+- Braaten, D.O. 1969. Robustness of the DeLury population estimator. *J. Fish. Res.
+  Board Can.* 26: 339–355.
 - Ricker, W.E. 1975. Computation and interpretation of biological statistics of fish
-  populations. Bull. Fish. Res. Board Can. 191:1-382.
+  populations. *Bull. Fish. Res. Board Can.* 191: 1–382.
 """
 function leslie_depletion(
     catch_seq::AbstractVector{<:Real},
@@ -110,7 +115,6 @@ function leslie_depletion(
 
     cpue = c ./ f
 
-    # Cumulative catch
     k = zeros(Float64, n)
     cum = 0.0
     for t in 1:n
@@ -124,23 +128,21 @@ function leslie_depletion(
     x_bar = mean(x)
     y_bar = mean(y)
 
-    ss_xx = sum((x .- x_bar).^2)
+    ss_xx = sum((x .- x_bar) .^ 2)
     ss_xy = sum((x .- x_bar) .* (y .- y_bar))
-    ss_yy = sum((y .- y_bar).^2)
+    ss_yy = sum((y .- y_bar) .^ 2)
 
     slope = ss_xy / ss_xx
     intercept = y_bar - slope * x_bar
 
-    # If slope is positive, depletion assumption failed
     slope < 0.0 ||
-        @warn "Leslie depletion slope is positive ($slope); CPUE increased over time"
+        @warn "Leslie depletion slope is positive ($slope); CPUE increased with removals"
 
     q = -slope
     n0 = intercept / q
 
-    # Residuals & covariance
     residuals = y .- (intercept .+ slope .* x)
-    rss = sum(residuals.^2)
+    rss = sum(residuals .^ 2)
     df = n - 2
     s2 = rss / df
 
@@ -150,7 +152,6 @@ function leslie_depletion(
 
     se_q = sqrt(var_slope)
 
-    # Delta method for SE(N0) = SE(alpha / beta) where beta = -slope
     beta = -slope
     alpha = intercept
     var_beta = var_slope
@@ -172,39 +173,32 @@ end
                      effort_seq::AbstractVector{<:Real};
                      midpoint_adjustment::Bool = true) -> DeLuryResult
 
-Estimate initial population abundance ``N_0`` and catchability ``q`` using DeLury's
-depletion method.
+Estimates initial population abundance ``N_0`` and catchability ``q`` using the DeLury
+(1947) exponential effort-depletion regression.
 
 # Mathematical Formulation
-Assuming catchability ``q`` is constant and natural mortality is negligible:
+In a closed population where instantaneous fishing mortality is proportional to effort
+(``F_t = q f_t``) and natural mortality is negligible over the removal window, abundance
+decays exponentially with cumulative effort ``E_t = \\sum_{i < t} f_i + \\frac{1}{2} f_t``:
 
 ```math
-\\log(\\mathrm{CPUE}_t) = \\log(q N_0) - q E_t
+\\log(\\mathrm{CPUE}_t) = \\log(q N_0) - q E_t = \\alpha - \\beta E_t
 ```
-where ``E_t`` is cumulative effort:
-```math
-E_t = \\sum_{i=1}^{t-1} f_i + \\frac{1}{2} f_t
-```
-Linear regression of ``y_t = \\log(\\mathrm{CPUE}_t)`` on ``x_t = E_t`` yields:
-```math
-y_t = \\alpha - \\beta x_t
-```
-where:
-```math
-q = \\beta, \\quad N_0 = \\frac{\\exp(\\alpha)}{q}
-```
+
+Linear regression of ``y_t = \\log(\\mathrm{CPUE}_t)`` on ``x_t = E_t`` yields
+``q = \\beta`` and ``N_0 = \\exp(\\alpha) / \\beta``, with standard error ``\\mathrm{SE}(N_0)``
+derived via the first-order delta method on ``g(\\alpha, \\beta) = \\exp(\\alpha) / \\beta``.
 
 # Inputs
-- `catch_seq`: Sequence of observed catch numbers or weights over consecutive intervals.
-- `effort_seq`: Sequence of observed nominal fishing effort.
-- `midpoint_adjustment`: If `true` (default), adds half of the current period effort to cumulative effort.
+- `catch_seq`: Vector of sequential catch removals ``C_t > 0``.
+- `effort_seq`: Vector of sequential nominal fishing effort ``f_t > 0``.
+- `midpoint_adjustment`: If `true`, adds ``0.5 f_t`` to cumulative effort ``E_t``.
 
 # Outputs
-A [`DeLuryResult`](@ref) containing point estimates and standard errors.
+- [`DeLuryResult`](@ref) containing ``N_0``, ``q``, standard errors, ``R^2``, and series.
 
 # References
-- DeLury, D.B. 1947. On the estimation of biological populations.
-  Biometrics 3:145-167.
+- DeLury, D.B. 1947. On the estimation of biological populations. *Biometrics* 3: 145–167.
 """
 function delury_depletion(
     catch_seq::AbstractVector{<:Real},
@@ -237,9 +231,9 @@ function delury_depletion(
     x_bar = mean(x)
     y_bar = mean(y)
 
-    ss_xx = sum((x .- x_bar).^2)
+    ss_xx = sum((x .- x_bar) .^ 2)
     ss_xy = sum((x .- x_bar) .* (y .- y_bar))
-    ss_yy = sum((y .- y_bar).^2)
+    ss_yy = sum((y .- y_bar) .^ 2)
 
     slope = ss_xy / ss_xx
     intercept = y_bar - slope * x_bar
@@ -250,9 +244,8 @@ function delury_depletion(
     q = -slope
     n0 = exp(intercept) / q
 
-    # Residuals & covariance
     residuals = y .- (intercept .+ slope .* x)
-    rss = sum(residuals.^2)
+    rss = sum(residuals .^ 2)
     df = n - 2
     s2 = rss / df
 
@@ -262,7 +255,6 @@ function delury_depletion(
 
     se_q = sqrt(var_slope)
 
-    # Delta method for SE(N0) = SE(exp(alpha) / beta)
     beta = -slope
     alpha = intercept
     g_alpha = exp(alpha) / beta
@@ -280,29 +272,51 @@ end
 
 """
     bayesian_leslie_depletion(catch_seq, effort_seq; midpoint_adjustment = true,
-                              prior_n0 = 10000.0, prior_n0_sd = 5000.0)
+                              prior_n0 = 10000.0, prior_n0_sd = 5000.0, ...)
 
-Bayesian Leslie depletion regression in `Turing.jl`:
-- Formulates CPUE decline: ``\\mathrm{CPUE}_t \\sim \\mathrm{Normal}(q(N_0 - K_t), \\sigma)``.
-- Estimates initial abundance ``N_0`` and catchability scalar ``q``.
+Bayesian Leslie depletion model in `Turing.jl`:
+
+```math
+\\mathrm{CPUE}_t \\sim \\mathrm{Normal}\\left(\\max(\\mu_{\\min}, \\; q(N_0 - K_t)), \\; \\sigma\\right)
+```
+
+where the prior on initial abundance ``N_0`` is truncated below at cumulative total catch
+``\\sum_{t} C_t`` to enforce physical mass conservation.
+
+# Inputs
+- `catch_seq`: Vector of sequential catch removals ``C_t``.
+- `effort_seq`: Vector of sequential fishing effort ``f_t``.
+- `midpoint_adjustment`: If `true`, includes ``0.5 C_t`` in cumulative catch ``K_t``.
+- `prior_n0`, `prior_n0_sd`, `n0_upper_factor`: Prior mean, standard deviation, and upper
+  bound multiplier for ``N_0``.
+- `prior_q_mu`, `prior_q_sd`, `q_lower`, `q_upper`: Prior parameters for catchability ``q``.
+- `prior_sigma_mu`, `prior_sigma_sd`, `sigma_lower`, `sigma_upper`: Prior parameters for
+  observation standard deviation ``\\sigma``.
+- `mu_floor`: Positivity floor on predicted CPUE.
+
+# Outputs
+- `DynamicPPL.Model` returning `(n0 = n0, q = q, sigma = sigma)`.
 """
-@model function bayesian_leslie_depletion(catch_seq::AbstractVector{<:Real},
-                                          effort_seq::AbstractVector{<:Real};
-                                          midpoint_adjustment::Bool = true,
-                                          prior_n0::Real = 10000.0,
-                                          prior_n0_sd::Real = 5000.0,
-                                          n0_upper_factor::Real = 10.0,
-                                          prior_q_mu::Real = 0.001,
-                                          prior_q_sd::Real = 0.001,
-                                          q_lower::Real = 1.0e-7,
-                                          q_upper::Real = 0.1,
-                                          prior_sigma_mu::Real = 0.20,
-                                          prior_sigma_sd::Real = 0.10,
-                                          sigma_lower::Real = 0.01,
-                                          sigma_upper::Real = 2.0,
-                                          mu_floor::Real = 1.0e-4)
+@model function bayesian_leslie_depletion(
+    catch_seq::AbstractVector{<:Real},
+    effort_seq::AbstractVector{<:Real};
+    midpoint_adjustment::Bool = true,
+    prior_n0::Real = 10000.0,
+    prior_n0_sd::Real = 5000.0,
+    n0_upper_factor::Real = 10.0,
+    prior_q_mu::Real = 0.001,
+    prior_q_sd::Real = 0.001,
+    q_lower::Real = 1.0e-7,
+    q_upper::Real = 0.1,
+    prior_sigma_mu::Real = 0.20,
+    prior_sigma_sd::Real = 0.10,
+    sigma_lower::Real = 0.01,
+    sigma_upper::Real = 2.0,
+    mu_floor::Real = 1.0e-4
+)
     n = length(catch_seq)
-    length(effort_seq) == n || throw(DimensionMismatch("catch_seq and effort_seq lengths must match."))
+    length(effort_seq) == n ||
+        throw(DimensionMismatch("catch_seq and effort_seq lengths must match."))
 
     cpue = Float64.(catch_seq) ./ Float64.(effort_seq)
     k_t = zeros(Float64, n)
@@ -312,50 +326,67 @@ Bayesian Leslie depletion regression in `Turing.jl`:
         cum += Float64(catch_seq[i])
     end
 
-    n0 ~ truncated(Normal(prior_n0, prior_n0_sd), cum, n0_upper_factor * prior_n0)
+    n0_upper = n0_upper_factor * prior_n0
+    cum < n0_upper || error(
+        "Cumulative catch ($cum) must be less than prior upper bound ($n0_upper)."
+    )
+    n0 ~ truncated(Normal(prior_n0, prior_n0_sd), cum, n0_upper)
     q ~ truncated(Normal(prior_q_mu, prior_q_sd), q_lower, q_upper)
     sigma ~ truncated(Normal(prior_sigma_mu, prior_sigma_sd), sigma_lower, sigma_upper)
 
     for i in 1:n
         mu = max(mu_floor, q * (n0 - k_t[i]))
-        cpue[i] ~ Normal(mu, sigma)
+        @addlogprob!(logpdf(Normal(mu, sigma), cpue[i]))
     end
 
     return (n0 = n0, q = q, sigma = sigma)
 end
 
 """
-    bayesian_delury_depletion(catch_seq, effort_seq;
-                              prior_n0 = 10000.0, prior_n0_sd = 5000.0,
-                              n0_upper_factor = 10.0,
-                              prior_q_mu = 0.001, prior_q_sd = 0.001,
-                              q_lower = 1.0e-7, q_upper = 0.1,
-                              prior_sigma_mu = 0.20, prior_sigma_sd = 0.10,
-                              sigma_lower = 0.01, sigma_upper = 2.0,
-                              mu_floor = 1.0e-4)
+    bayesian_delury_depletion(catch_seq, effort_seq; prior_n0 = 10000.0,
+                              prior_n0_sd = 5000.0, ...)
 
-Bayesian DeLury depletion regression in `Turing.jl`:
-- Formulates log CPUE decline: ``\\log(\\mathrm{CPUE}_t) \\sim \\mathrm{Normal}(\\log(q N_0) - q E_t, \\sigma)``.
+Bayesian DeLury log-CPUE depletion model in `Turing.jl`:
 
-Every prior mean, standard deviation and bound is a named keyword, so the prior
-specification is user-level rather than compiled into the model body.
+```math
+\\log(\\mathrm{CPUE}_t) \\sim \\mathrm{Normal}\\left(\\log(q N_0) - q E_t, \\; \\sigma\\right)
+```
+
+where the prior on initial abundance ``N_0`` is truncated below at cumulative total catch
+``\\sum_{t} C_t``.
+
+# Inputs
+- `catch_seq`: Vector of sequential catch removals ``C_t > 0``.
+- `effort_seq`: Vector of sequential fishing effort ``f_t > 0``.
+- `prior_n0`, `prior_n0_sd`, `n0_upper_factor`: Prior mean, standard deviation, and upper
+  bound multiplier for ``N_0``.
+- `prior_q_mu`, `prior_q_sd`, `q_lower`, `q_upper`: Prior parameters for catchability ``q``.
+- `prior_sigma_mu`, `prior_sigma_sd`, `sigma_lower`, `sigma_upper`: Prior parameters for
+  log-CPUE observation standard deviation ``\\sigma``.
+- `mu_floor`: Positivity floor on ``q N_0``.
+
+# Outputs
+- `DynamicPPL.Model` returning `(n0 = n0, q = q, sigma = sigma)`.
 """
-@model function bayesian_delury_depletion(catch_seq::AbstractVector{<:Real},
-                                          effort_seq::AbstractVector{<:Real};
-                                          prior_n0::Real = 10000.0,
-                                          prior_n0_sd::Real = 5000.0,
-                                          n0_upper_factor::Real = 10.0,
-                                          prior_q_mu::Real = 0.001,
-                                          prior_q_sd::Real = 0.001,
-                                          q_lower::Real = 1.0e-7,
-                                          q_upper::Real = 0.1,
-                                          prior_sigma_mu::Real = 0.20,
-                                          prior_sigma_sd::Real = 0.10,
-                                          sigma_lower::Real = 0.01,
-                                          sigma_upper::Real = 2.0,
-                                          mu_floor::Real = 1.0e-4)
+@model function bayesian_delury_depletion(
+    catch_seq::AbstractVector{<:Real},
+    effort_seq::AbstractVector{<:Real};
+    prior_n0::Real = 10000.0,
+    prior_n0_sd::Real = 5000.0,
+    n0_upper_factor::Real = 10.0,
+    prior_q_mu::Real = 0.001,
+    prior_q_sd::Real = 0.001,
+    q_lower::Real = 1.0e-7,
+    q_upper::Real = 0.1,
+    prior_sigma_mu::Real = 0.20,
+    prior_sigma_sd::Real = 0.10,
+    sigma_lower::Real = 0.01,
+    sigma_upper::Real = 2.0,
+    mu_floor::Real = 1.0e-4
+)
     n = length(catch_seq)
-    length(effort_seq) == n || throw(DimensionMismatch("catch_seq and effort_seq lengths must match."))
+    length(effort_seq) == n ||
+        throw(DimensionMismatch("catch_seq and effort_seq lengths must match."))
 
     log_cpue = log.(Float64.(catch_seq) ./ Float64.(effort_seq))
     e_t = zeros(Float64, n)
@@ -365,13 +396,18 @@ specification is user-level rather than compiled into the model body.
         cum += Float64(effort_seq[i])
     end
 
-    n0 ~ truncated(Normal(prior_n0, prior_n0_sd), sum(catch_seq), n0_upper_factor * prior_n0)
+    cum_catch = sum(catch_seq)
+    n0_upper = n0_upper_factor * prior_n0
+    cum_catch < n0_upper || error(
+        "Cumulative catch ($cum_catch) must be less than prior upper bound ($n0_upper)."
+    )
+    n0 ~ truncated(Normal(prior_n0, prior_n0_sd), cum_catch, n0_upper)
     q ~ truncated(Normal(prior_q_mu, prior_q_sd), q_lower, q_upper)
     sigma ~ truncated(Normal(prior_sigma_mu, prior_sigma_sd), sigma_lower, sigma_upper)
 
     for i in 1:n
-        mu = log(max(1e-4, q * n0)) - q * e_t[i]
-        log_cpue[i] ~ Normal(mu, sigma)
+        mu = log(max(mu_floor, q * n0)) - q * e_t[i]
+        @addlogprob!(logpdf(Normal(mu, sigma), log_cpue[i]))
     end
 
     return (n0 = n0, q = q, sigma = sigma)

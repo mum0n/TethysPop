@@ -5,17 +5,19 @@
 # ------------------------------------------------------------------------------------
 
 """
-Container for results of cohort reconstruction or Virtual Population Analysis.
+    VpaResult
+
+Container for cohort reconstruction and Virtual Population Analysis results.
 
 # Fields
-- `N::Matrix{Float64}`: Reconstructed numbers-at-age (dimension `nages × nyears`).
-- `F::Matrix{Float64}`: Estimated instantaneous fishing mortality rates (dimension `nages × nyears`).
-- `biomass_total::Vector{Float64}`: Total annual exploitable biomass.
-- `biomass::Vector{Float64}`: Annual (vulnerable) biomass or total abundance, \\sum_a N_{a,t}.
-- `biomass_ssb::Vector{Float64}`: Annual spawning stock measure. Equal to \\sum_a N_{a,t} w_a m_a
-  when `weight_at_age` and `maturity` are given, otherwise total abundance \\sum_a N_{a,t},
-  which is a proxy only.
-- `catch_pred::Matrix{Float64}`: Model predicted catches via Baranov catch equation.
+- `N::Matrix{Float64}`: Reconstructed numbers-at-age (`nages × nyears`).
+- `F::Matrix{Float64}`: Estimated instantaneous fishing mortality rates (`nages × nyears`)
+  [``\\mathrm{yr}^{-1}``].
+- `biomass_total::Vector{Float64}`: Annual total numerical abundance ``\\sum_a N_{a,t}``.
+- `biomass_ssb::Vector{Float64}`: Annual spawning stock biomass ``\\sum_a N_{a,t} w_a m_a``
+  when `weight_at_age` and `maturity` are supplied; otherwise total abundance
+  ``\\sum_a N_{a,t}`` as a numerical proxy.
+- `catch_pred::Matrix{Float64}`: Predicted catch-at-age in numbers from the Baranov catch equation.
 """
 struct VpaResult
     N::Matrix{Float64}
@@ -147,9 +149,9 @@ function popes_cohort_analysis(catches::AbstractMatrix{<:Real}, M;
         end
     end
 
-    # Backward recursion via Pope's approximation
-    # When gamma is supplied, we step backward year-by-year across cohorts, calculating
-    # the preceding ages first, then computing F_{A, t} = gamma * mean(F_{A-k : A-1, t}).
+    # Backward recursion via Pope's approximation.
+    # When gamma is supplied, step backward year by year across cohorts, computing
+    # preceding ages first and then F_{A, t} = gamma * mean(F_{A-k : A-1, t}).
     if !isnothing(gamma)
         gamma_val = Float64(gamma)
         k_ages = max(1, Int(preceding_ages_count))
@@ -255,23 +257,15 @@ condition the reconstruction.
         M_mat .= M
     end
 
-    # Priors on terminal year F across ages
-    ft = Vector{Float64}(undef, na)
-    for a in 1:na
-        ft[a] ~ truncated(Normal(prior_terminal_f, prior_f_sd), 0.01, 2.5)
-    end
-
-    # Priors on survey catchabilities q_a for each age class
-    q = Vector{Float64}(undef, na)
-    for a in 1:na
-        q[a] ~ truncated(Normal(0.001, 0.0005), 1e-6, 0.1)
-    end
-
+    # Priors on terminal year F and survey catchabilities (AD-safe)
+    ft ~ filldist(truncated(Normal(prior_terminal_f, prior_f_sd), 0.01, 2.5), na)
+    q ~ filldist(truncated(Normal(0.001, 0.0005), 1e-6, 0.1), na)
     obs_sd ~ truncated(Normal(obs_cv, 0.05), 0.05, 0.60)
 
-    # Pope's cohort backward reconstruction
-    N = zeros(Float64, na, ny)
-    F = zeros(Float64, na, ny)
+    # Pope's cohort backward reconstruction (AD-safe element type)
+    T = promote_type(eltype(ft), eltype(q), typeof(obs_sd), Float64)
+    N = zeros(T, na, ny)
+    F = zeros(T, na, ny)
 
     F[:, ny] .= ft
     for a in 1:na
@@ -279,7 +273,18 @@ condition the reconstruction.
         if ft[a] > 0.0
             N[a, ny] = catches[a, ny] / ((ft[a] / za) * (1.0 - exp(-za)))
         else
-            N[a, ny] = 1e-4
+            N[a, ny] = T(1e-4)
+        end
+    end
+
+    # Plus-group historical reconstruction using terminal plus-group F
+    for t in 1:(ny - 1)
+        F[na, t] = ft[na]
+        za = ft[na] + M_mat[na, t]
+        if ft[na] > 0.0
+            N[na, t] = catches[na, t] / ((ft[na] / za) * (1.0 - exp(-za)))
+        else
+            N[na, t] = T(1e-4)
         end
     end
 
@@ -289,9 +294,9 @@ condition the reconstruction.
             m_at = M_mat[a, t]
             N[a, t] = N[a + 1, t + 1] * exp(m_at) + catches[a, t] * exp(0.5 * m_at)
             if N[a, t] > 0.0 && N[a + 1, t + 1] > 0.0
-                F[a, t] = max(0.0, log(N[a, t] / N[a + 1, t + 1]) - m_at)
+                F[a, t] = max(zero(T), log(N[a, t] / N[a + 1, t + 1]) - m_at)
             else
-                F[a, t] = 0.0
+                F[a, t] = zero(T)
             end
         end
     end
@@ -301,8 +306,8 @@ condition the reconstruction.
         for t in 1:ny
             s_val = survey_index[a, t]
             if !ismissing(s_val) && isfinite(s_val) && s_val > 0.0
-                mu_s = max(1e-6, q[a] * N[a, t])
-                s_val ~ LogNormal(log(mu_s), obs_sd)
+                mu_s = max(T(1e-6), q[a] * N[a, t])
+                survey_index[a, t] ~ LogNormal(log(mu_s), obs_sd)
             end
         end
     end
@@ -486,18 +491,9 @@ Bayesian ADAPT Virtual Population Analysis in `Turing.jl`:
     na, ny = size(catches)
     size(survey_index) == (na, ny) || error("catches and survey_index dimensions must match.")
 
-    # Prior on terminal F
-    ft = Vector{Float64}(undef, na)
-    for a in 1:na
-        ft[a] ~ truncated(Normal(prior_terminal_f[a], prior_f_sd), 0.01, 2.5)
-    end
-
-    # Prior on survey catchabilities
-    q = Vector{Float64}(undef, na)
-    for a in 1:na
-        q[a] ~ truncated(Normal(prior_q_mu, prior_q_sd), q_lower, q_upper)
-    end
-
+    # Priors on terminal F and survey catchabilities (AD-safe)
+    ft ~ arraydist([truncated(Normal(prior_terminal_f[a], prior_f_sd), 0.01, 2.5) for a in 1:na])
+    q ~ filldist(truncated(Normal(prior_q_mu, prior_q_sd), q_lower, q_upper), na)
     obs_sd ~ truncated(Normal(obs_cv, prior_obs_sd_sd), obs_sd_lower, obs_sd_upper)
 
     # Expand M
@@ -512,23 +508,32 @@ Bayesian ADAPT Virtual Population Analysis in `Turing.jl`:
         M_mat .= M
     end
 
-    # Terminal year N
-    N = zeros(Float64, na, ny)
-    F = zeros(Float64, na, ny)
+    # Terminal year N and plus-group N (AD-safe element type)
+    T = promote_type(eltype(ft), eltype(q), typeof(obs_sd), Float64)
+    N = zeros(T, na, ny)
+    F = zeros(T, na, ny)
     F[:, ny] .= ft
     for a in 1:na
         za = ft[a] + M_mat[a, ny]
         if ft[a] > 0.0
             N[a, ny] = catches[a, ny] / ((ft[a] / za) * (1.0 - exp(-za)))
         else
-            N[a, ny] = 1e-4
+            N[a, ny] = T(1e-4)
+        end
+    end
+    for t in 1:(ny - 1)
+        F[na, t] = ft[na]
+        za = ft[na] + M_mat[na, t]
+        if ft[na] > 0.0
+            N[na, t] = catches[na, t] / ((ft[na] / za) * (1.0 - exp(-za)))
+        else
+            N[na, t] = T(1e-4)
         end
     end
 
     # Cohort reconstruction: exact Baranov (Newton) or Pope's approximation
     if exact
         # Exact VPA via Newton's method (fixed iterations, differentiable).
-        # Terminal year uses exact Baranov (already exact above).
         for a in reverse(1:(na - 1))
             for t in reverse(1:(ny - 1))
                 m_at = M_mat[a, t]
@@ -536,22 +541,20 @@ Bayesian ADAPT Virtual Population Analysis in `Turing.jl`:
                 n_next = N[a + 1, t + 1]
                 if n_next > 0.0 && c_at > 0.0
                     r = c_at / n_next
-                    # Initial guess from Pope's approximation
                     n_pope = n_next * exp(m_at) + c_at * exp(0.5 * m_at)
-                    f = max(0.0, log(n_pope / n_next) - m_at)
-                    # Newton iterations (5 steps)
+                    f = max(zero(T), log(n_pope / n_next) - m_at)
                     for _ in 1:5
                         z = f + m_at
                         z <= 0.0 && break
                         g = (f / z) * (exp(z) - 1.0)
                         dg = (z * (exp(z) - 1.0) + f * (z * exp(z) - exp(z) + 1.0)) / (z * z)
                         abs(dg) < 1e-15 && break
-                        f = max(0.0, f - (g - r) / dg)
+                        f = max(zero(T), f - (g - r) / dg)
                     end
                     F[a, t] = f
                     N[a, t] = n_next * exp(f + m_at)
                 else
-                    F[a, t] = 0.0
+                    F[a, t] = zero(T)
                     N[a, t] = n_next * exp(m_at)
                 end
             end
@@ -563,21 +566,21 @@ Bayesian ADAPT Virtual Population Analysis in `Turing.jl`:
                 m_at = M_mat[a, t]
                 N[a, t] = N[a + 1, t + 1] * exp(m_at) + catches[a, t] * exp(0.5 * m_at)
                 if N[a, t] > 0.0 && N[a + 1, t + 1] > 0.0
-                    F[a, t] = max(0.0, log(N[a, t] / N[a + 1, t + 1]) - m_at)
+                    F[a, t] = max(zero(T), log(N[a, t] / N[a + 1, t + 1]) - m_at)
                 else
-                    F[a, t] = 0.0
+                    F[a, t] = zero(T)
                 end
             end
         end
     end
 
-    # Likelihood
+    # Likelihood conditioned directly on survey_index
     for a in survey_ages
         for t in 1:ny
             s_val = survey_index[a, t]
             if !ismissing(s_val) && isfinite(s_val) && s_val > 0.0
-                mu_s = max(1e-6, q[a] * N[a, t])
-                s_val ~ LogNormal(log(mu_s), obs_sd)
+                mu_s = max(T(mu_floor), q[a] * N[a, t])
+                survey_index[a, t] ~ LogNormal(log(mu_s), obs_sd)
             end
         end
     end
@@ -664,8 +667,13 @@ function standard_vpa(catches::AbstractMatrix{<:Real}, M;
                 c_val = catches[a, t]
                 m_val = M_mat[a, t]
 
-                if n_next <= 0.0 || c_val <= 0.0
+                if n_next <= 0.0
                     N[a, t] = 0.0
+                    F[a, t] = 0.0
+                    continue
+                end
+                if c_val <= 0.0
+                    N[a, t] = n_next * exp(m_val)
                     F[a, t] = 0.0
                     continue
                 end
@@ -697,8 +705,13 @@ function standard_vpa(catches::AbstractMatrix{<:Real}, M;
                 c_val = catches[a, t]
                 m_val = M_mat[a, t]
 
-                if n_next <= 0.0 || c_val <= 0.0
+                if n_next <= 0.0
                     N[a, t] = 0.0
+                    F[a, t] = 0.0
+                    continue
+                end
+                if c_val <= 0.0
+                    N[a, t] = n_next * exp(m_val)
                     F[a, t] = 0.0
                     continue
                 end

@@ -16,7 +16,7 @@ using Random
     terminal_f = [0.2, 0.25, 0.3, 0.35]
     M = 0.2
 
-    # 1. Pope's approximation
+    # Pope's approximation
     res_pope = popes_cohort_analysis(catches, M; terminal_f = terminal_f)
     @test size(res_pope.N) == size(catches)
     @test size(res_pope.F) == size(catches)
@@ -30,12 +30,19 @@ using Random
     @test all(res_pope_gamma.F .>= 0.0)
     @test isapprox(res_pope_gamma.F[4, 1], mean(res_pope_gamma.F[2:3, 1]), rtol = 1e-6)
 
-    # 2. Exact Baranov VPA
+    # Exact Baranov VPA
     res_vpa = standard_vpa(catches, M; terminal_f = terminal_f)
     @test size(res_vpa.N) == size(catches)
     @test size(res_vpa.F) == size(catches)
     @test all(res_vpa.N .> 0.0)
     @test isapprox(res_vpa.catch_pred[:, end], catches[:, end], rtol = 0.01)
+
+    # Zero catch cell must propagate N[a, t] = N[a+1, t+1] * exp(M), not zero the cohort
+    catches_zero = copy(catches)
+    catches_zero[2, 2] = 0.0
+    res_vpa_z = standard_vpa(catches_zero, M; terminal_f = terminal_f)
+    @test res_vpa_z.F[2, 2] == 0.0
+    @test isapprox(res_vpa_z.N[2, 2], res_vpa_z.N[3, 3] * exp(M), rtol = 1e-10)
 
     res_vpa_gamma = standard_vpa(catches, M; terminal_f = terminal_f,
                                  gamma = 0.90, preceding_ages_count = 2)
@@ -43,7 +50,7 @@ using Random
     @test all(res_vpa_gamma.N .> 0.0)
     @test isapprox(res_vpa_gamma.F[4, 1], 0.90 * mean(res_vpa_gamma.F[2:3, 1]), rtol = 1e-6)
 
-    # 3. Bayesian cohort analysis
+    # Bayesian cohort analysis
     surv_idx = catches .* 0.001
     b_vpa = bayesian_cohort_analysis(catches, surv_idx, M)
     s_vpa = rand(b_vpa)
@@ -51,21 +58,21 @@ using Random
     @test haskey(s_vpa, :q)
     @test s_vpa[:ft][1] > 0.0
 
-    # 4. ADAPT Virtual Population Analysis
+    # ADAPT Virtual Population Analysis
     adapt_res = adapt_vpa(catches, surv_idx, M)
     @test length(adapt_res.terminal_f) == size(catches, 1)
     @test all(adapt_res.terminal_f .> 0.0)
     @test all(adapt_res.q .> 0.0)
     @test adapt_res.ssq >= 0.0
 
-    # 5. Bayesian ADAPT VPA
+    # Bayesian ADAPT VPA
     b_adapt = bayesian_adapt_vpa(catches, surv_idx, M)
     s_badapt = rand(b_adapt)
     @test haskey(s_badapt, :ft)
     @test haskey(s_badapt, :q)
     @test s_badapt[:ft][1] > 0.0
 
-    # 6. Retrospective Analysis for VPA
+    # Retrospective Analysis for VPA
     retro_vpa = retrospective_analysis(catches, surv_idx, 0.2; n_peels = 2)
     @test length(retro_vpa.peel_labels) == 3
     @test -1.0 <= retro_vpa.rho_biomass <= 1.0

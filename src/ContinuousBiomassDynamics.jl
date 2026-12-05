@@ -1,20 +1,20 @@
 # ------------------------------------------------------------------------------------
 # Continuous-time logistic biomass dynamics.
 #
-# The discrete logistic map in `BiomassDynamics` steps the state once per year, which is
-# the right unit when removals are aggregated to years. This module carries the same
-# dynamics in continuous time,
-#
-#     dB/dt = r B (1 - B/K) - F(t) B,   or   dB/dt = r B (1 - B/K) - Y(t),
-#
-# where Y(t) is the instantaneous rate of removal [mass · time⁻¹] and F(t) is the
-# instantaneous fishing mortality rate [time⁻¹]. Removals entering as interval catch mass
-# C_t [mass] over step Δt correspond to an average removal rate Y_t = C_t / Δt.
-# Both share one density-dependence form, and the discrete map is exactly this
-# ODE integrated with forward Euler over a unit step, so the two are the same model at
-# different time resolutions rather than two models.
+# Formulates the aggregate surplus production ODE:
+#     dB/dt = r B (1 - B/K) - Y(t)   or   dB/dt = r B (1 - B/K) - F(t) B
+# where Y(t) is instantaneous removal rate [mass * time^-1] and F(t) is instantaneous
+# fishing mortality [time^-1]. Interval catch mass C_t [mass] over step dt corresponds
+# to mean removal rate Y_t = C_t / dt.
 # ------------------------------------------------------------------------------------
 
+"""
+    TethysPop.ContinuousBiomassDynamics
+
+Continuous-time logistic biomass dynamics with semi-implicit Euler integration,
+stationary equilibrium reference points, stochastic ensemble simulation, and Bayesian
+state-space inference.
+"""
 module ContinuousBiomassDynamics
 
 using LinearAlgebra
@@ -33,23 +33,19 @@ export bayesian_continuous_logistic_model
 """
     ContinuousBiomassConfig
 
-User-specified configuration for the continuous-time logistic biomass model. Every field
-is read from a TOML file by [`load_continuous_biomass_config`](@ref); nothing is defaulted
-in code.
+Configuration container for the continuous-time logistic biomass model, populated from
+a TOML file via [`load_continuous_biomass_config`](@ref).
 
-# Dimensional Specification
-- `r::Float64`: intrinsic population growth rate [time⁻¹]. Must be strictly positive.
-- `k::Float64`: environmental carrying capacity [mass]. Must be strictly positive.
-- `b0::Float64`: initial biomass [mass]. Must be non-negative and satisfy `b0 <= 2.0 * k`.
-- `n_hours::Int`: number of discrete steps in the projected time series.
-- `dt::Float64`: integration step duration Δt [time]. Must be strictly positive.
-- `catches::Vector{Float64}`: total removal mass [mass] harvested during each interval
-  `[t, t + Δt]`. To avoid dimensional distortion when `Δt ≠ 1.0`, the effective
-  instantaneous removal rate over interval `i` is `Y_i = catches[i] / dt` [mass · time⁻¹],
-  yielding total interval extraction `Y_i * dt = catches[i]`. Every entry must be
-  non-negative.
-- `survey_q::Float64`: survey catchability mapping biomass to relative index [dimensionless].
-  Must be strictly positive.
+# Fields
+- `r::Float64`: Intrinsic specific growth rate [``\\mathrm{time}^{-1}``] (``0 < r < 10``).
+- `k::Float64`: Environmental carrying capacity [mass] (``k > 0``).
+- `b0::Float64`: Initial biomass [mass] (``0 \\le b_0 \\le 2 k``).
+- `n_hours::Int`: Number of discrete integration steps in the horizon.
+- `dt::Float64`: Integration step duration ``\\Delta t`` [time] (``0 < \\Delta t \\le 10``).
+- `catches::Vector{Float64}`: Interval removal mass ``C_t`` [mass] harvested across
+  ``[t, t + \\Delta t]``, corresponding to average removal rate ``\\bar{Y}_t = C_t / \\Delta t``
+  [``\\mathrm{mass} \\cdot \\mathrm{time}^{-1}``].
+- `survey_q::Float64`: Survey catchability coefficient (``q > 0``).
 """
 struct ContinuousBiomassConfig
     r::Float64
@@ -64,13 +60,14 @@ end
 """
     ContinuousBiomassResult
 
-Output of [`integrate_continuous_biomass`](@ref).
+Output container returned by [`integrate_continuous_biomass`](@ref).
 
 # Fields
-- `times::Vector{Float64}`: time of each recorded frame.
-- `biomass::Vector{Float64}`: biomass at each frame [mass].
-- `surplus::Vector{Float64}`: surplus production rate `rB(1 - B/K)` at each frame [mass · time⁻¹].
-- `removals::Vector{Float64}`: interval catch mass applied [mass].
+- `times::Vector{Float64}`: Simulation time stamps [time].
+- `biomass::Vector{Float64}`: Standing biomass trajectory ``B(t)`` [mass].
+- `surplus::Vector{Float64}`: Instantaneous surplus production rate ``r B(1 - B/K)``
+  [``\\mathrm{mass} \\cdot \\mathrm{time}^{-1}``].
+- `removals::Vector{Float64}`: Applied interval catch mass ``C_t`` [mass].
 """
 struct ContinuousBiomassResult
     times::Vector{Float64}
@@ -82,19 +79,16 @@ end
 """
     load_continuous_biomass_config(path::AbstractString) -> ContinuousBiomassConfig
 
-Read the `[continuous]` section of a TOML file and validate parameter bounds and dimensions.
-Every key is required; a missing key raises rather than falling back to a compiled-in default.
+Parses and validates the `[continuous]` section of a TOML configuration file. Missing
+keys raise an error rather than falling back to compiled-in defaults.
 
 Expected keys: `r`, `k`, `b0`, `n_hours`, `dt`, `catches`, `survey_q`.
 
-# Parameter Sanity Checks
-- `r > 0.0` and `r < 10.0`: biological population growth rate upper bound to catch unit mismatches
-  (e.g., annual vs daily rates).
-- `k > 0.0`: carrying capacity must be positive.
-- `b0 >= 0.0` and `b0 <= 2.0 * k`: initial biomass cannot exceed twice carrying capacity.
-- `dt > 0.0` and `dt <= 10.0`: time step must be strictly positive and numerically reasonable.
-- `catches`: non-negative vector of length `n_hours`, representing interval catch mass.
-- `survey_q > 0.0`: catchability scalar must be strictly positive.
+# Inputs
+- `path`: Path to TOML configuration file.
+
+# Outputs
+- Validated [`ContinuousBiomassConfig`](@ref).
 """
 function load_continuous_biomass_config(path::AbstractString)
     cfg = Config.parse_file(path)
@@ -111,7 +105,7 @@ function load_continuous_biomass_config(path::AbstractString)
         error("'b0' ($b0) in $where exceeds twice carrying capacity 'k' ($k).")
     r = Config.positive(d, "r", where)
     r < 10.0 ||
-        error("'r' ($r) in $where is abnormally large (>= 10.0); check time unit specification.")
+        error("'r' ($r) in $where is abnormally large (>= 10.0); check time units.")
     catches = Config.load_reals(d, "catches", where)
     length(catches) == n ||
         error("'catches' in $where must have $n entries, got $(length(catches)).")
@@ -125,16 +119,21 @@ end
 """
     logistic_growth_ode!(dB, B, p, t) -> Nothing
 
-Right-hand side of the continuous logistic surplus-production ODE:
+In-place right-hand side of the continuous logistic surplus production ODE:
 
 ```math
 \\frac{dB}{dt} = r B \\left(1 - \\frac{B}{K}\\right) - Y(t)
 ```
 
-where `B` is population biomass [mass], `r` is intrinsic growth rate [time⁻¹],
-`K` is carrying capacity [mass], and `Y(t)` is the instantaneous harvest removal rate
-[mass · time⁻¹]. If fishing mortality rate `F(t)` [time⁻¹] is specified instead of removal rate,
-the harvest term is `F(t) B`. Parameter tuple `p` is `(r, k, Y_now)`.
+# Inputs
+- `dB`: Output derivative vector (modified in place).
+- `B`: Single-element state vector containing current biomass ``B(t)`` [mass].
+- `p`: Parameter tuple `(r, k, y_now)` with growth rate ``r`` [``\\mathrm{time}^{-1}``],
+  carrying capacity ``K`` [mass], and removal rate ``Y(t)`` [``\\mathrm{mass}\\cdot\\mathrm{time}^{-1}``].
+- `t`: Current time coordinate.
+
+# Outputs
+- `nothing` (updates `dB[1]` in place).
 """
 function logistic_growth_ode!(dB, B, p, t)
     r, k, y_now = p
@@ -147,29 +146,31 @@ end
     integrate_continuous_biomass(cfg::ContinuousBiomassConfig;
                                  r::Real = cfg.r, k::Real = cfg.k) -> ContinuousBiomassResult
 
-Integrate continuous logistic dynamics under interval removal mass schedule `catches` by
-semi-implicit Euler:
+Integrates continuous logistic biomass dynamics under interval catch schedule `cfg.catches`
+using semi-implicit Euler discretization:
 
 ```math
-B_{t+1} = \\frac{B_t + \\Delta t\\, r\\, B_t - C_t}{1 + \\Delta t\\, r\\, B_t / K}
+B_{t+1} = \\max\\left(0, \\; \\frac{B_t + \\Delta t\\, r\\, B_t - C_t}{1 + \\Delta t\\, r\\, B_t / K}\\right)
 ```
 
-where `C_t` is the interval catch mass [mass] harvested across time interval `[t, t + \\Delta t]`.
-When removals are given as an instantaneous rate `Y_t` [mass · time⁻¹], the interval catch
-is `C_t = Y_t \\Delta t`. When removals are given as instantaneous fishing mortality `F_t`
-[time⁻¹], `C_t = F_t B_t \\Delta t`.
+where ``C_t`` [mass] is the removal mass extracted over ``[t, t + \\Delta t]``. This
+first-order semi-implicit scheme preserves the equilibrium fixed points ``B^* = K`` and
+``B^* = K/2`` and prevents overshooting above ``K`` for any step size ``\\Delta t > 0``.
 
-The recurrence is the exact solution of the logistic ODE when removal rate `Y_t = C_t / \\Delta t`
-is constant over the step. `n_hours + 1` frames are returned including the initial state.
+# Inputs
+- `cfg`: [`ContinuousBiomassConfig`](@ref).
+- `r`: Optional override for intrinsic growth rate ``r`` [``\\mathrm{time}^{-1}``].
+- `k`: Optional override for carrying capacity ``K`` [mass].
 
-# Sanity Checks
-- `r > 0.0` and `r < 10.0`: intrinsic growth rate bounds.
-- `k > 0.0`: carrying capacity positivity.
-- `cfg.dt > 0.0`: time step positivity.
-- `cfg.b0 <= 2.0 * k`: initial biomass compatibility with capacity.
+# Outputs
+- [`ContinuousBiomassResult`](@ref) containing `cfg.n_hours + 1` time frames including
+  the initial state.
 """
-function integrate_continuous_biomass(cfg::ContinuousBiomassConfig;
-                                      r::Real = cfg.r, k::Real = cfg.k)
+function integrate_continuous_biomass(
+    cfg::ContinuousBiomassConfig;
+    r::Real = cfg.r,
+    k::Real = cfg.k
+)
     r > 0.0 || error("Model growth rate r must be positive, got $r.")
     r < 10.0 || error("Model growth rate r ($r) is abnormally high (>= 10.0).")
     k > 0.0 || error("Carrying capacity k must be positive, got $k.")
@@ -205,50 +206,66 @@ function integrate_continuous_biomass(cfg::ContinuousBiomassConfig;
 end
 
 """
-    continuous_msy_reference_points(cfg::ContinuousBiomassConfig; r = cfg.r, k = cfg.k)
+    continuous_msy_reference_points(cfg::ContinuousBiomassConfig;
+                                    r = cfg.r, k = cfg.k) -> NamedTuple
 
-Equilibrium reference points for the continuous logistic model, identical to the discrete
-ones because the equilibrium is where `dB/dt = 0`:
+Computes stationary equilibrium MSY reference points where ``dB/dt = 0``:
+- `bmsy`: ``K / 2`` [mass]
+- `msy`: ``r K / 4`` [``\\mathrm{mass} \\cdot \\mathrm{time}^{-1}``]
+- `fmsy`: ``r / 2`` [``\\mathrm{time}^{-1}``]
+- `umsy`: ``1 - \\exp(-r / 2)`` (annual exploitation fraction corresponding to ``F_{\\mathrm{MSY}}``)
 
-- `bmsy = K / 2`
-- `msy = r K / 4`
-- `umsy = 1/2` (harvest rate at MSY, since surplus production equals `rB/2` there)
+# Inputs
+- `cfg`: [`ContinuousBiomassConfig`](@ref).
+- `r`, `k`: Optional parameter overrides.
 
-A `NamedTuple` is returned rather than an `MSYEquilibrium`, because the per-gear fields
-of `MSYEquilibrium` are not meaningful for a single biomass pool.
+# Outputs
+- `NamedTuple` with fields `(bmsy, msy, fmsy, umsy)`.
 """
-function continuous_msy_reference_points(cfg::ContinuousBiomassConfig;
-                                          r::Real = cfg.r, k::Real = cfg.k)
+function continuous_msy_reference_points(
+    cfg::ContinuousBiomassConfig;
+    r::Real = cfg.r,
+    k::Real = cfg.k
+)
     r > 0 || error("Model growth rate r must be positive, got $r.")
     k > 0 || error("Carrying capacity k must be positive, got $k.")
     bmsy = k / 2.0
     msy = r * k / 4.0
-    return (bmsy = bmsy, msy = msy, umsy = 0.5)
+    fmsy = r / 2.0
+    umsy = 1.0 - exp(-fmsy)
+    return (bmsy = bmsy, msy = msy, fmsy = fmsy, umsy = umsy)
 end
 
 """
     simulate_continuous_biomass(cfg::ContinuousBiomassConfig;
-                               n_sims::Integer = 200,
-                               obs_cv::Real = 0.20,
-                               rng::AbstractRNG = Random.default_rng()
-                               ) -> (trajectories, observations)
+                                n_sims = 200, process_cv = 0.15, obs_cv = 0.20,
+                                rng = Random.default_rng()) -> Tuple{Matrix{Float64}, Matrix{Float64}}
 
-Run `n_sims` stochastic realisations of the continuous logistic model, each with its own
-draw of process noise on `r`, and return the biomass trajectories and the matching
-lognormal survey observations.
+Generates `n_sims` stochastic biomass realizations by drawing bias-corrected lognormal
+perturbations of intrinsic growth rate ``r_s = r \\exp(\\sigma_p z_s - \\frac{1}{2}\\sigma_p^2)``
+and corresponding lognormal survey index observations ``I_{s,t} = q B_{s,t} \\exp(\\sigma_o \\epsilon_{s,t})``.
 
-Each realisation perturbs `r` by a lognormal factor with coefficient of variation
-`proc_cv`, which propagates demographic uncertainty into the projected harvest without
-reintroducing model structure.
+# Inputs
+- `cfg`: [`ContinuousBiomassConfig`](@ref).
+- `n_sims`: Number of Monte Carlo realizations.
+- `process_cv`: Log-scale standard deviation of growth rate perturbations.
+- `obs_cv`: Log-scale observation error standard deviation for synthetic survey indices.
+- `rng`: Random number generator.
+
+# Outputs
+- `(trajectories, observations)`: Two `(n_sims, cfg.n_hours + 1)` matrices of latent
+  biomass and synthetic survey observations.
 """
-function simulate_continuous_biomass(cfg::ContinuousBiomassConfig;
-                                     n_sims::Integer = 200,
-                                     process_cv::Real = 0.15,
-                                     obs_cv::Real = 0.20,
-                                     rng::AbstractRNG = Random.default_rng())
+function simulate_continuous_biomass(
+    cfg::ContinuousBiomassConfig;
+    n_sims::Integer = 200,
+    process_cv::Real = 0.15,
+    obs_cv::Real = 0.20,
+    rng::AbstractRNG = Random.default_rng()
+)
     n_sims >= 1 || error("n_sims must be at least 1, got $n_sims.")
-    (0 <= process_cv) || error("process_cv must be non-negative, got $process_cv.")
-    (0 <= obs_cv) || error("obs_cv must be non-negative, got $obs_cv.")
+    process_cv >= 0 || error("process_cv must be non-negative, got $process_cv.")
+    obs_cv >= 0 || error("obs_cv must be non-negative, got $obs_cv.")
 
     trajectories = Matrix{Float64}(undef, n_sims, cfg.n_hours + 1)
     observations = Matrix{Float64}(undef, n_sims, cfg.n_hours + 1)
@@ -265,58 +282,57 @@ function simulate_continuous_biomass(cfg::ContinuousBiomassConfig;
 end
 
 """
-    bayesian_continuous_logistic_model(removals, survey_obs, cfg;
-                                       prior_r = (0.35, 0.15),
-                                       prior_k = (100.0, 30.0),
-                                       prior_q = (1.0, 0.25),
-                                       prior_proc_sd = 0.08, proc_sd_sd = 0.04,
-                                       prior_obs_sd = 0.15, obs_sd_sd = 0.05,
-                                       k_lower = 1.0, k_upper_factor = 10.0,
-                                       r_lower = 0.01, r_upper = 1.5,
-                                       proc_sd_lower = 0.01, proc_sd_upper = 0.40,
-                                       obs_sd_lower = 0.02, obs_sd_upper = 0.50)
+    bayesian_continuous_logistic_model(removals, survey_obs, cfg; ...)
 
-Bayesian state-space version of the continuous logistic model in `Turing.jl`:
+Bayesian state-space formulation of continuous-time logistic biomass dynamics in
+`Turing.jl`:
 
 ```math
 \\begin{aligned}
-K &\\sim \\mathrm{TruncatedNormal}(\\mu_K, \\sigma_K, K_{\\rm low}, f_K \\mu_K) \\\\
-r &\\sim \\mathrm{TruncatedNormal}(\\mu_r, \\sigma_r, r_{\\rm low}, r_{\\rm up}) \\\\
-B_1 &\\sim \\mathrm{Lognormal}(\\log \\hat{B}_1, \\sigma_{\\rm obs}) \\\\
-\\varepsilon_t &\\sim \\mathrm{Normal}(0, \\sigma_p B_t) \\\\
-B_{t+1} &= B_t + \\Delta t\\, r B_t (1 - B_t / K) - C_t + \\varepsilon_t \\\\
-I_t &\\sim \\mathrm{Lognormal}(\\log(q B_t), \\sigma_{\\rm obs})
+K &\\sim \\mathrm{TruncatedNormal}(\\mu_K, \\sigma_K, K_{\\mathrm{low}}, f_K \\mu_K) \\\\
+r &\\sim \\mathrm{TruncatedNormal}(\\mu_r, \\sigma_r, r_{\\mathrm{low}}, r_{\\mathrm{up}}) \\\\
+B_{t+1} &\\sim \\mathrm{Normal}\\!\\left(\\frac{B_t + \\Delta t\\, r B_t - C_t}{1 + \\Delta t\\, r B_t / K}, \\; \\sigma_p B_t\\right) \\\\
+I_t &\\sim \\mathrm{LogNormal}\\!\\left(\\log(q B_t), \\; \\sigma_o\\right)
 \\end{aligned}
 ```
 
-The process deviation scales with biomass, so a stock an order of magnitude larger has
-proportionally larger absolute process noise, which is the standard parameterisation for
-aggregate biomass dynamics.
+Process standard deviation scales proportionally with standing biomass ``B_t``, preserving
+scale invariance across stocks of different magnitudes.
 
-Every prior mean, standard deviation and bound is a named keyword, so the prior
-specification is user-level rather than compiled into the model body.
+# Inputs
+- `removals`: Vector of interval catch removals ``C_t`` [mass].
+- `survey_obs`: Vector of observed survey indices ``I_t`` (length `length(removals) + 1` or matching).
+- `cfg`: [`ContinuousBiomassConfig`](@ref) providing `dt` and `b0`.
+- Prior keywords: `prior_r`, `prior_k`, `prior_q`, `prior_proc_sd`, `proc_sd_sd`,
+  `prior_obs_sd`, `obs_sd_sd`, and support bounds.
+
+# Outputs
+- `DynamicPPL.Model` returning `(biomass, k, r, q, proc_sd, obs_sd)`.
 """
-@model function bayesian_continuous_logistic_model(removals::AbstractVector{<:Real},
-                                                    survey_obs::AbstractVector,
-                                                    cfg::ContinuousBiomassConfig;
-                                                    prior_r::Tuple{Real, Real} = (0.35, 0.15),
-                                                    prior_k::Tuple{Real, Real} = (100.0, 30.0),
-                                                    prior_q::Tuple{Real, Real} = (1.0, 0.25),
-                                                    prior_proc_sd::Real = 0.08,
-                                                    proc_sd_sd::Real = 0.04,
-                                                    prior_obs_sd::Real = 0.15,
-                                                    obs_sd_sd::Real = 0.05,
-                                                    k_lower::Real = 1.0,
-                                                    k_upper_factor::Real = 10.0,
-                                                    r_lower::Real = 0.01,
-                                                    r_upper::Real = 1.5,
-                                                    proc_sd_lower::Real = 0.01,
-                                                    proc_sd_upper::Real = 0.40,
-                                                    obs_sd_lower::Real = 0.02,
-                                                    obs_sd_upper::Real = 0.50)
+@model function bayesian_continuous_logistic_model(
+    removals::AbstractVector{<:Real},
+    survey_obs::AbstractVector,
+    cfg::ContinuousBiomassConfig;
+    prior_r::Tuple{Real, Real} = (0.35, 0.15),
+    prior_k::Tuple{Real, Real} = (100.0, 30.0),
+    prior_q::Tuple{Real, Real} = (1.0, 0.25),
+    prior_proc_sd::Real = 0.08,
+    proc_sd_sd::Real = 0.04,
+    prior_obs_sd::Real = 0.15,
+    obs_sd_sd::Real = 0.05,
+    k_lower::Real = 1.0,
+    k_upper_factor::Real = 10.0,
+    r_lower::Real = 0.01,
+    r_upper::Real = 1.5,
+    proc_sd_lower::Real = 0.01,
+    proc_sd_upper::Real = 0.40,
+    obs_sd_lower::Real = 0.02,
+    obs_sd_upper::Real = 0.50
+)
     nt = length(removals)
-    length(survey_obs) == nt ||
-        error("removals and survey_obs lengths must match, got $(length(survey_obs)) and $nt.")
+    length(survey_obs) == nt || error(
+        "removals and survey_obs lengths must match, got $(length(survey_obs)) and $nt."
+    )
     nt >= 2 || error("At least 2 observations are required.")
 
     k ~ truncated(Normal(prior_k[1], prior_k[2]), k_lower, k_upper_factor * prior_k[1])
@@ -325,17 +341,17 @@ specification is user-level rather than compiled into the model body.
     proc_sd ~ truncated(Normal(prior_proc_sd, proc_sd_sd), proc_sd_lower, proc_sd_upper)
     obs_sd ~ truncated(Normal(prior_obs_sd, obs_sd_sd), obs_sd_lower, obs_sd_upper)
 
-    b = Vector{Float64}(undef, nt + 1)
+    T = promote_type(typeof(k), typeof(r), typeof(q), typeof(proc_sd), typeof(obs_sd), Float64)
+    b = Vector{T}(undef, nt + 1)
     b[1] ~ LogNormal(log(max(1.0e-6, cfg.b0)), 1.0e-3)
     for t in 1:nt
-        # The deterministic mean is the semi-implicit Euler step, so the state's
-        # expected trajectory is the same recursion the deterministic path integrates.
         mu_next = (b[t] + cfg.dt * r * b[t] - removals[t]) /
                   (1.0 + cfg.dt * r * b[t] / k)
-        b[t + 1] ~ Normal(mu_next, proc_sd * max(b[t], 1.0e-6))
+        b[t + 1] ~ truncated(Normal(max(1.0e-6, mu_next), proc_sd * max(b[t], 1.0e-6)),
+                             1.0e-6, 2.0 * k)
     end
 
-    for i in 1:(nt + 1)
+    for i in 1:nt
         mu = max(1.0e-6, q * b[i])
         survey_obs[i] ~ LogNormal(log(mu), obs_sd)
     end

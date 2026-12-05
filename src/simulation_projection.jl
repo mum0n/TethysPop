@@ -95,13 +95,13 @@ function project_population(m::StockModel, x::AbstractVector{<:Real}, tac::Real;
         p_Z .+= p_ft[k] .* va_bar[k, :]
     end
 
-    sb_anchor = sum(pop.N[ny + 1, :] .* exp.(-p_Z .* sf) .* m.avg_fec)
-
     # Age floor for the age-3+ exploitation rate. Ages in this model run from
     # `m.ages`, so the floor is defined by age, not by row index.
     dc = m.control.decision
     age_rows = findall(i -> m.ages[i] >= dc.age_floor, 1:na)
-    b_age = sum(pop.N[ny + 1, age_rows] .* exp.(-mort.M_tot[ny, age_rows]) .* m.avg_wt[age_rows])
+    n_base = copy(pop.N[ny + 1, :])
+    sb_surv = exp.(-p_Z .* sf) .* m.avg_fec
+    b_age_surv = exp.(-mort.M_tot[ny, age_rows]) .* m.avg_wt[age_rows]
 
     eps = dc.epsilon
     counts = Dict{Symbol, Any}(
@@ -112,11 +112,16 @@ function project_population(m::StockModel, x::AbstractVector{<:Real}, tac::Real;
     )
     dsb5_sum = 0.0
 
+    # Stochasticity enters the projection year recruitment N[ny + 1, 1];
+    # older surviving cohorts remain deterministic conditional on parameter vector x.
+    n_proj = copy(n_base)
     for _ in 1:n_sim
         multiplier = tau > 0.0 ? exp(rand(rng, Normal(0.0, tau))) : 1.0
-        sb = sb_anchor * multiplier
+        n_proj[1] = n_base[1] * multiplier
+        sb = sum(n_proj .* sb_surv)
+        b_age = sum(n_proj[age_rows] .* b_age_surv)
         u = tac / (sb + eps)
-        u_age = tac / (b_age * multiplier + eps)
+        u_age = tac / (b_age + eps)
 
         counts[:decline] += (sb < SB_nyr)
         for (i, t) in enumerate(dc.sb_bo_thresholds)
@@ -193,6 +198,7 @@ function simulate_data(m::StockModel, seed::Integer = 999; error::Bool = true)
     # Forward dynamics
     sim_obs_ct = copy(m.data.obs_ct)
     d3C = [zeros(Float64, m.ny, m.nages) for _ in 1:ngear(m)]
+    Z_hist = zeros(Float64, m.ny, m.nages)
 
     for t in 1:m.ny
         va = zeros(Float64, ngear(m), m.nages)
@@ -206,10 +212,12 @@ function simulate_data(m::StockModel, seed::Integer = 999; error::Bool = true)
         for k in 1:ngear(m)
             Zt .+= ft_t[k] .* va[k, :]
         end
+        Z_hist[t, :] .= Zt
 
         # Dynamics update
         if t >= m.sage
-            et = sum(N[t - m.sage + 1, :] .* exp.(-Zt .* m.control.misc.spawn_fraction) .* m.fec[t - m.sage + 1, :])
+            t_spawn = t - m.sage + 1
+            et = sum(N[t_spawn, :] .* exp.(-Z_hist[t_spawn, :] .* m.control.misc.spawn_fraction) .* m.fec[t_spawn, :])
             phie = sum(lx .* m.avg_fec)
             so = lead.kappa / phie
             beta = sr_beta(lead.kappa, lead.ro * phie, m.control.misc.rec_type)
@@ -237,7 +245,7 @@ function simulate_data(m::StockModel, seed::Integer = 999; error::Bool = true)
         for (i, yr) in enumerate(s.year)
             t = yrow(m, yr)
             sel_g = exp.(log_sel[s.gear[i]][t, :])
-            Np = N[t, :] .* exp.(-lead.M * s.timing[i])
+            Np = N[t, :] .* exp.(-Z_hist[t, :] .* s.timing[i])
             units = survey_units(s.survey_type, Np, sel_g, m.wt_obs[t, :], m.fec[t, :], 0.0)
             sim_it[i] = units * exp(eps[i])
         end

@@ -1,13 +1,16 @@
-# Module wrapper for empirical fisheries assessment methods
+# ------------------------------------------------------------------------------------
+# Module wrapper for empirical fisheries assessment methods.
+# ------------------------------------------------------------------------------------
 
 """
     TethysPop.Empirical
 
-Empirical assessment methods for direct data diagnostics without complex likelihood models:
-- Chapman-Robson (1960) MVUE total mortality and survival estimation.
-- Weighted and unweighted linear catch curve regressions.
-- Leslie and DeLury depletion estimators for initial abundance and catchability.
-- Age-Length Key (ALK) conditional transition matrices and length frequency expansions.
+Empirical assessment estimators for mortality, initial abundance, and age-length
+conversion:
+- Chapman-Robson (1960) minimum-variance unbiased survival and total mortality estimator.
+- Weighted and unweighted linear catch-curve regressions.
+- Leslie (1939) and DeLury (1947) cumulative depletion regressions.
+- Age-Length Key (ALK) conditional probability matrices and length-frequency expansions.
 """
 module Empirical
 

@@ -29,15 +29,15 @@ md"""
 This notebook demonstrates the size-structured stock assessment framework
 implemented in `TethysPop.StockSynthesis`. It covers:
 
-1. Size class definition and growth parameters
-2. Size transition matrix computation
-3. Size selectivity
-4. Size composition data handling (individual sizes → binned)
-5. Multi-series likelihood (Turing-native)
-6. MSY reference points for size-structured models
-7. Bayesian size-structured model
-8. Sex-specific selectivity and maturity
-9. Age-structured stock synthesis
+- Size class definition and growth parameters
+- Size transition matrix computation
+- Size selectivity
+- Size composition data handling (individual sizes → binned)
+- Multi-series likelihood (Turing-native)
+- MSY reference points for size-structured models
+- Bayesian size-structured model
+- Sex-specific selectivity and maturity
+- Age-structured stock synthesis
 
 **References:**
 - Methot & Wetzel (2013). Stock Synthesis. *Fisheries Research*, 142, 86-99.
@@ -47,7 +47,7 @@ implemented in `TethysPop.StockSynthesis`. It covers:
 
 # ╔═╡ 2b7f5d93-1e48-4c0a-8f6d-9a1c4e7b0d35
 md"""
-## 1. Size Classes and Growth Parameters
+## Size Classes and Growth Parameters
 """
 
 # ╔═╡ 5c1d8e64-2a79-4b5f-9e07-3d6a1c8b4f29
@@ -66,7 +66,7 @@ Growth: L_inf = $(growth.linf), k = $(growth.k), t0 = $(growth.t0), CV = $(growt
 
 # ╔═╡ e1000001-0001-0001-0001-000000000200
 md"""
-## 2. Size Transition Matrix (Growth)
+## Size Transition Matrix (Growth)
 """
 
 # ╔═╡ e1000001-0001-0001-0001-000000000201
@@ -93,7 +93,7 @@ end
 
 # ╔═╡ e1000001-0001-0001-0001-000000000204
 md"""
-## 3. Size Selectivity
+## Size Selectivity
 """
 
 # ╔═╡ e1000001-0001-0001-0001-000000000205
@@ -113,7 +113,7 @@ double-normal (dome-shaped for optimal size targeting).
 
 # ╔═╡ e1000001-0001-0001-0001-000000000207
 md"""
-## 4. Size Composition Data (Individual Sizes)
+## Size Composition Data (Individual Sizes)
 """
 
 # ╔═╡ e1000001-0001-0001-0001-000000000208
@@ -144,7 +144,7 @@ end
 
 # ╔═╡ e1000001-0001-0001-0001-000000000211
 md"""
-## 5. Multi-Series Likelihood (Turing-Native)
+## Multi-Series Likelihood (Turing-Native)
 """
 
 # ╔═╡ e1000001-0001-0001-0001-000000000212
@@ -183,7 +183,7 @@ vi_res = fit_vi(ms_model)
 
 # ╔═╡ e1000001-0001-0001-0001-000000000214
 md"""
-## 6. MSY Reference Points (Size-Structured)
+## MSY Reference Points (Size-Structured)
 """
 
 # ╔═╡ e1000001-0001-0001-0001-000000000215
@@ -204,7 +204,7 @@ end
 
 # ╔═╡ e1000001-0001-0001-0001-000000000216
 md"""
-## 7. Bayesian Size-Structured Model
+## Bayesian Size-Structured Model
 """
 
 # ╔═╡ e1000001-0001-0001-0001-000000000217
@@ -222,9 +222,9 @@ chain = sample(model, NUTS(), 1000)
 
 # ╔═╡ e1000001-0001-0001-0001-000000000218
 md"""
-## 8. Sex-Specific Selectivity and Maturity
+## Sex-Specific Selectivity and Maturity
 
-Survey selectivity and maturity oogives can be specified per sex:
+Survey selectivity and maturity ogives can be specified per sex:
 - `survey_sel_params`: (n_surveys × n_sexes × n_sel_params)
 - `mat_at_size`: (n_sexes × n_size)
 - `w_at_size`: (n_sexes × n_size)
@@ -248,7 +248,7 @@ end
 
 # ╔═╡ e1000001-0001-0001-0001-000000000220
 md"""
-## 9. Age-Structured Stock Synthesis
+## Age-Structured Stock Synthesis
 
 An age-based variation using numbers-at-age dynamics with the Baranov catch equation.
 Supports the same unified inference interface (MAP, MCMC, VI).

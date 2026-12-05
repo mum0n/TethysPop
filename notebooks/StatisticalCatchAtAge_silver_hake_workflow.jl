@@ -24,90 +24,56 @@ This notebook demonstrates the end-to-end stock assessment workflow for the
 **Scotian Shelf Silver Hake (NAFO Div. 4VWX, Model C)** assessment using the modular
 Julia `TethysPop` package.
 
-### Analytical Formulation & Biological Assumptions
-1. **Age-Structured Population Dynamics**:
-   Tracks cohorts across ages 1 to 9 over 1960–2011 ($ny = 52$ years). Population numbers-at-age follow continuous exponential decay:
-   $$N_{t+1, a+1} = N_{t,a} \exp\left(-(M_a + F_{t,a})\right)$$
-   Plus-group accumulates older survivors ($a = 10+$):
-   $$N_{t+1, A} = N_{t, A-1} e^{-(M_{A-1} + F_{t, A-1})} + N_{t, A} e^{-(M_A + F_{t, A})}$$
-2. **Stock-Recruitment Relationship**:
-   Beverton-Holt formulation parameterized with steepness $h$ and unfished recruitment $R_0$:
-   $$R_t = \frac{4 h R_0 S_{t-1}}{S_0 (1 - h) + S_{t-1} (5h - 1)} \exp\left(\omega_t - \frac{\sigma_R^2}{2}\right)$$
-   where $S_t = \sum_a N_{t,a} w_{t,a} m_a$ is spawning stock biomass (SSB), and $\omega_t$ are annual recruitment anomalies.
-3. **Multi-Gear Observation Models**:
-   - Total Catch Biomass: Log-normal observation likelihood comparing observed catches $C_{t,g}$ to Baranov integrated yields:
-     $$Y_{t,g} = \sum_a \frac{s_{g,a} F_{t,g}}{Z_{t,a}} \left(1 - e^{-Z_{t,a}}\right) N_{t,a} w_{t,a}$$
-   - Survey Abundance Indices: Lognormal likelihood with survey catchability $q_s$:
-     $$I_{t,s} = q_s \sum_a s_{s,a} N_{t,a} \exp\left(-\tau_s Z_{t,a}\right)$$
-   - Age Compositions: Multinomial or Dirichlet likelihood on observed proportions-at-age $p_{t,g,a}$.
-4. **Phased Automatic Differentiation (AD)**:
-   Optimization progresses through sequential parameter phases using `ForwardDiff.jl` dual numbers paired with L-BFGS in `Optim.jl`.
-5. **MSY Reference Points & Probabilistic Decision Tables**:
-   Yield-per-recruit and spawner-per-recruit curves determine $F_{\text{MSY}}$, $B_{\text{MSY}}$, and $B_0$. Forward stochastic projections evaluate harvest risk under alternative TAC levels.
+### Analytical Formulation and Biological Assumptions
+- **Age-Structured Population Dynamics**:
+  Tracks cohorts across ages 1 to 9 over 1960–2011 ($ny = 52$ years) under continuous exponential decay:
+  $$N_{t+1, a+1} = N_{t,a} \exp\left(-(M_a + F_{t,a})\right)$$
+  The plus group ($A = 10+$) accumulates older survivors:
+  $$N_{t+1, A} = N_{t, A-1} e^{-(M_{A-1} + F_{t, A-1})} + N_{t, A} e^{-(M_A + F_{t, A})}$$
+- **Stock-Recruitment Relationship**:
+  Beverton-Holt formulation parameterized with steepness $h$ and unfished recruitment $R_0$:
+  $$R_t = \frac{4 h R_0 S_{t-1}}{S_0 (1 - h) + S_{t-1} (5h - 1)} \exp\left(\omega_t - \frac{\sigma_R^2}{2}\right)$$
+  where $S_t = \sum_a N_{t,a} w_{t,a} m_a$ is spawning stock biomass (SSB) and $\omega_t$ are annual recruitment anomalies.
+- **Multi-Gear Observation Models**:
+  - Total Catch Biomass: lognormal observation likelihood comparing observed catches $C_{t,g}$ to Baranov integrated yields:
+    $$Y_{t,g} = \sum_a \frac{s_{g,a} F_{t,g}}{Z_{t,a}} \left(1 - e^{-Z_{t,a}}\right) N_{t,a} w_{t,a}$$
+  - Survey Abundance Indices: lognormal likelihood with survey catchability $q_s$:
+    $$I_{t,s} = q_s \sum_a s_{s,a} N_{t,a} \exp\left(-\tau_s Z_{t,a}\right)$$
+  - Age Compositions: multinomial or multivariate-logistic likelihood on observed proportions-at-age $p_{t,g,a}$.
+- **Phased Automatic Differentiation**:
+  Optimization progresses through sequential parameter phases using `ForwardDiff.jl` dual numbers paired with box-constrained L-BFGS in `Optim.jl`. A negative phase holds a parameter at its initial value throughout estimation.
+- **MSY Reference Points and Probabilistic Decision Tables**:
+  Yield-per-recruit and spawner-per-recruit equilibrium equations determine $F_{\text{MSY}}$, $B_{\text{MSY}}$, and $B_0$. Forward stochastic projections evaluate harvest risk under alternative TAC levels.
 
 ### Key References
 - Showell, M.A., & Fanning, L.P. (1999). Assessment of the Scotian Shelf silver hake population in NAFO Div. 4VWX. *DFO Can. Stock Assess. Sec. Res. Doc.* 99/149.
 - Fournier, D.A., & Archibald, C.P. (1982). A general theory for analyzing catch at age data. *Can. J. Fish. Aquat. Sci.*, 39(8): 1195–1207.
 - Methot, R.D., & Wetzel, C.R. (2013). Stock synthesis: a biological and statistical framework for fish stock assessment and fishery management. *Fish. Res.*, 142: 86–99.
 
-## Method, assumptions, strengths, weaknesses
-
-**Method.** A Stock Synthesis-style statistical catch-at-age model (`src/dynamics.jl`,
-`src/objective.jl`). Numbers at age follow an annual cohort transition
-`N[t+1, a+1] = N[t, a] * exp(-Z[t, a])` with a plus group, and age-1 recruitment is set
-by a stock-recruitment function. Fishing mortality is age-specific,
-`Z[t, a] = M + sum_g s[g, a] * F[t, g]`, and the likelihood combines catch, survey index,
-age-composition and process-residual terms.
-
-**Model structure**
-- Von Bertalanffy growth and logistic maturity define mean weight and fecundity at age.
-- Selectivity is parameterised per gear by the declared type (logistic in age, logistic
-  in length, age-specific, or a length spline) with optional phased time blocking.
-- Natural mortality is an input; a log-scaled random walk in `M` can be activated.
-- Total catch, surveys, age composition, and priors on the biological parameters are
-  combined into `objective_function`, which is minimised by `Optim` L-BFGS.
-- Reference points come from `calc_reference_points`, which derives `F_MSY`, `B_MSY`,
-  `B_0` and `U_MSY` by solving equilibrium yield on the selected terminal selectivity.
-
-**Phasing.** Phases are a schedule for the order in which parameters become estimable,
-not a statistical statement. The control file assigns each parameter a phase; a negative
-phase means the parameter is held at its starting value for the whole fit.
+### Assumptions, Strengths, and Weaknesses
 
 **Assumptions**
-- Catch is fully reported and known in biomass (or per the declared `catch_type`).
-- Survey index selectivity is proportional to the modelled vulnerability.
-- Age-composition sample sizes are adequately large for a multinomial approximation.
-- Natural mortality is exogenous unless the `M` random walk is activated.
-- Recruitment anomalies are independent, given the recruitment prior.
-- `avg_wt` and `avg_fec` are treated as fixed projection inputs, not uncertain.
+- Catch is fully reported in the units specified by `catch_type`.
+- Survey index selectivity is proportional to modelled vulnerability.
+- Age-composition sample sizes support a multinomial or multivariate-logistic approximation.
+- Natural mortality is exogenous unless the $M$ random walk is activated.
+- Recruitment anomalies are conditionally independent given the recruitment prior.
+- `avg_wt` and `avg_fec` are treated as fixed projection inputs.
 
 **Strengths**
-- The phase ordering terminates at a reproducible point estimate: at the published
-  parameter values the objective is 280.38480660973084, matching the benchmark in
-  `data/silverhake/parameters.toml`, so every component of the likelihood is verified.
-- Mean weight and maturity are derived from the declared growth and maturity functions,
-  so no separate weight table has to be maintained.
-- Selectivity, mortality and reference points are separated, so the effect of a
-  selectivity change can be traced through the objective.
-- Diagnostics are first class: `objective_function` returns each likelihood component
-  separately, and the run report states the objective, the phase, and convergence.
+- Phased estimation converges to a reproducible benchmark point estimate (`f = 280.38480660973084` at `data/silverhake/parameters.toml`).
+- Mean weight and maturity derive directly from declared growth and maturity functions.
+- `objective_function` returns individual likelihood and penalty components for diagnostic inspection.
 
 **Weaknesses**
-- Many parameters relative to a single survey index; selectivity and recruitment
-  deviations trade off, so profile likelihoods should be examined.
-- Reference points assume equilibrium. When biomass is well below `B_0`, `F_MSY` from
-  an equilibrium solver can overstate the fishing rate required to reach that yield.
-- `avg_wt` is treated as fixed, so the forecast does not carry weight uncertainty.
-- The likelihood is not bootstrap-consistent by itself; prediction intervals need an
-  explicit bootstrap or a Bayesian model.
-
-**Bayesian extension.** The same fit can be expressed as a Turing model and run with
-NUTS, ADVI, or MAP through `TethysPop.InferenceBridge`.
+- High parameter count relative to survey indices can induce confounding between selectivity and recruitment deviations; profile likelihoods or Bayesian sampling are warranted.
+- Equilibrium reference points assume stationary age structure and can depart from transient stock productivity when biomass is well below $B_0$.
+- Point-estimate likelihoods do not yield prediction intervals without explicit bootstrap or Bayesian inference (`TethysPop.InferenceBridge`).
 """
 
 # ╔═╡ 00000001-0000-0000-0000-000000000003
 md"""
-## 1. Data Ingestion & Model Initialization
+## Data Ingestion and Model Initialization
 
 Load the dataset from the native modular directory (`data/silverhake/config.toml` and CSVs).
 """
@@ -135,7 +101,7 @@ end
 
 # ╔═╡ 00000001-0000-0000-0000-000000000005
 md"""
-## 2. Biological Schedules & Growth
+## Biological Schedules and Growth
 
 Inspect length-at-age $l_a = L_\infty (1 - e^{-k(a - t_0)})$, mean weight-at-age $w_a = a l_a^b$,
 and maturity schedule $m_a = \text{plogis}(a, a_h, g_h)$.
@@ -156,7 +122,7 @@ end
 
 # ╔═╡ 00000001-0000-0000-0000-000000000007
 md"""
-## 3. Objective Function & Benchmark Assessment Solution
+## Objective Function and Benchmark Assessment Solution
 
 Evaluate the negative log-posterior at the benchmark parameter vector loaded from `parameters.toml`.
 """
@@ -203,7 +169,7 @@ end
 
 # ╔═╡ 00000001-0000-0000-0000-000000000010
 md"""
-## 4. Equilibrium Reference Points ($B_0$, $B_{\text{MSY}}$, $F_{\text{MSY}}$, $U_{\text{MSY}}$)
+## Equilibrium Reference Points ($B_0$, $B_{\text{MSY}}$, $F_{\text{MSY}}$, $U_{\text{MSY}}$)
 
 Calculate biological and management reference points using steady-state yield equilibrium
 equations.
@@ -230,10 +196,10 @@ end
 
 # ╔═╡ 00000001-0000-0000-0000-000000000012
 md"""
-## 5. Decision Table & Projections Under Catch Options
+## Decision Table and Projections Under Catch Options
 
 Evaluate probabilistic performance metrics across the TAC catch options specified in
-the projection control file (`.pfc`).
+the `[projection]` section of `config.toml`.
 """
 
 # ╔═╡ 00000001-0000-0000-0000-000000000013
@@ -254,7 +220,7 @@ end
 
 # ╔═╡ 00000001-0000-0000-0000-000000000014
 md"""
-## 6. Simulation Testing Engine
+## Simulation Testing Engine
 
 Generate a synthetic observation dataset from the true population state with stochastic
 recruitment anomalies and observation error.
@@ -275,9 +241,9 @@ end
 
 # ╔═╡ 00000001-0000-0000-0000-000000000016
 md"""
-## 7. High-Performance Storage Export (Parquet & Zarr)
+## Storage Export (Parquet and Zarr)
 
-Export annual assessment trajectories to Apache Parquet for high-throughput columnar analytics,
+Export annual assessment trajectories to Apache Parquet for columnar analytics,
 and save multi-dimensional states (numbers-at-age $N$ and fishing mortality $F$) to a chunked Zarr store.
 
 > ⚠️ **WARNING: STORE OVERWRITE HAZARD**
@@ -293,8 +259,8 @@ run_model = false
 
 # ╔═╡ 00000001-0000-0000-0000-000000000017
 begin
-    pq_path = joinpath(hake_data_dir, "trajectories.parquet")
-    zarr_path = joinpath(hake_data_dir, "state.zarr")
+    pq_path = resolve_output_path(joinpath("silverhake", "trajectories.parquet"))
+    zarr_path = resolve_output_path(joinpath("silverhake", "state.zarr"))
     
     if run_model
         @info "Manual run requested. Overwriting store files..."

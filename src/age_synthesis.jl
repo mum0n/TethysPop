@@ -7,14 +7,16 @@
 """
     AgeCompositionData
 
-Container for age composition (age frequency) observations.
+Container for age-composition (age frequency) observations.
 
 # Fields
-- `ages::Vector{Int}`: Age classes present.
-- `counts::Vector{Int}`: Number of fish per age class.
-- `n_fish::Int`: Total number of fish aged.
-- `fleet::Int`: Fleet/survey index.
-- `year::Int`: Year of observation.
+- `ages::Vector{Int}`: Age classes present in the sample.
+- `counts::Vector{Int}`: Observed fish counts per age class.
+- `n_fish::Int`: Total number of aged individuals ``\\sum_a n_a``.
+- `fleet::Int`: Associated fleet or survey index.
+- `year::Int`: Observation calendar year.
+- `age_weights::Vector{Float64}`: Per-age weighting multipliers (default `1.0`) accounting
+  for differential availability or sampling coverage unrelated to gear selectivity.
 """
 struct AgeCompositionData
     ages::Vector{Int}
@@ -26,11 +28,28 @@ struct AgeCompositionData
 end
 
 """
-    AgeCompositionData(counts::AbstractVector{<:Integer}; ages, fleet=1, year=1)
+    AgeCompositionData(counts::AbstractVector{<:Integer}; ages = nothing,
+                       fleet = 1, year = 1, age_weights = nothing) -> AgeCompositionData
+
+Constructs an [`AgeCompositionData`](@ref) container from observed integer age counts.
+
+# Inputs
+- `counts`: Observed counts per age class.
+- `ages`: Optional age labels matching `counts` (defaults to `1:length(counts)`).
+- `fleet`: Fleet or survey identifier.
+- `year`: Calendar year of observation.
+- `age_weights`: Optional per-age weighting vector (defaults to ones).
+
+# Outputs
+- [`AgeCompositionData`](@ref).
 """
-function AgeCompositionData(counts::AbstractVector{<:Integer}; ages::Union{Nothing, AbstractVector{<:Integer}} = nothing,
-                           fleet::Integer = 1, year::Integer = 1,
-                           age_weights::Union{Nothing, AbstractVector{<:Real}} = nothing)
+function AgeCompositionData(
+    counts::AbstractVector{<:Integer};
+    ages::Union{Nothing, AbstractVector{<:Integer}} = nothing,
+    fleet::Integer = 1,
+    year::Integer = 1,
+    age_weights::Union{Nothing, AbstractVector{<:Real}} = nothing
+)
     c = Int.(counts)
     a = isnothing(ages) ? collect(1:length(c)) : Int.(ages)
     aw = isnothing(age_weights) ? ones(Float64, length(c)) : Float64.(age_weights)
@@ -40,6 +59,14 @@ end
 
 """
     age_proportions(ac::AgeCompositionData) -> Vector{Float64}
+
+Normalizes observed age counts in `ac` to empirical proportions summing to unity.
+
+# Inputs
+- `ac`: [`AgeCompositionData`](@ref) container.
+
+# Outputs
+- `Vector{Float64}` of normalized age proportions (zeros when `sum(ac.counts) == 0`).
 """
 function age_proportions(ac::AgeCompositionData)
     total = sum(ac.counts)
@@ -101,21 +128,21 @@ F (fishing mortality), process/observation error.
     proc_sd ~ truncated(Normal(prior_proc_sd, 0.05), proc_sd_range[1], proc_sd_range[2])
     obs_sd ~ truncated(Normal(0.15, 0.05), obs_sd_range[1], obs_sd_range[2])
 
-    # Numbers at age: N[t, a] for t=1..nt+1, a=1..n_ages
-    # Use surplus production approximation for biomass, then distribute by age
-    # (Full numbers-at-age would require age-specific arrays; this is a
-    #  simplified biomass-dynamics model with age composition likelihood)
-    m_biomass = Vector{Float64}(undef, nt)
+    # State-space biomass dynamics (AD-safe)
+    T = promote_type(typeof(k), typeof(r), typeof(q), typeof(m), typeof(f),
+                     typeof(proc_sd), typeof(obs_sd), Float64)
+    m_biomass = Vector{T}(undef, nt)
     m_biomass[1] ~ truncated(Normal(0.5, 0.2), 0.01, 1.0)
     for t in 1:(nt - 1)
         mu_safe = max(0.01, min(1.0, m_biomass[t] + r * m_biomass[t] * (1.0 - m_biomass[t]) - obs_catch[t] / k))
         m_biomass[t + 1] ~ truncated(Normal(mu_safe, proc_sd), 0.01, 1.0)
     end
 
-    # Catch likelihood (lognormal on total catch)
+    # Catch likelihood using exploitation fraction u = 1 - exp(-f)
+    u_harvest = one(T) - exp(-f)
     for t in 1:nt
         if obs_catch[t] > 0
-            mu_c = max(1e-6, k * m_biomass[t] * 0.5)
+            mu_c = max(T(1e-6), u_harvest * k * m_biomass[t])
             obs_catch[t] ~ LogNormal(log(mu_c), obs_sd)
         end
     end
@@ -123,28 +150,27 @@ F (fishing mortality), process/observation error.
     # Survey likelihood (lognormal on survey index)
     for t in 1:nt
         if obs_indices[t] > 0
-            mu_i = max(1e-6, q * k * m_biomass[t])
+            mu_i = max(T(1e-6), q * k * m_biomass[t])
             obs_indices[t] ~ LogNormal(log(mu_i), obs_sd)
         end
     end
 
-    # Age composition likelihood (multinomial)
+    # Age composition likelihood (multinomial under total mortality Z = M + F)
+    z_tot = m + f
     for ac in age_comps
         obs_counts = ac.counts
         n_fish = sum(obs_counts)
         n_fish > 0 || continue
-        # Predicted age proportions: exponential decay with mortality
-        # p_a ∝ exp(-m * a) * selectivity
-        pred_prop = zeros(Float64, length(obs_counts))
-        for a in 1:length(obs_counts)
-            pred_prop[a] = exp(-m * a)
+        a0 = ac.ages[1]
+        pred_prop = Vector{T}(undef, length(obs_counts))
+        for idx in eachindex(obs_counts)
+            pred_prop[idx] = exp(-z_tot * (ac.ages[idx] - a0))
         end
-        # Apply age weights if provided
         if length(ac.age_weights) == length(obs_counts)
             pred_prop .*= ac.age_weights
         end
         pred_prop ./= sum(pred_prop)
-        obs_counts ~ Multinomial(n_fish, pred_prop)
+        @addlogprob!(logpdf(Multinomial(n_fish, pred_prop), obs_counts))
     end
 
     return (biomass = k .* m_biomass, r = r, k = k, q = q, m = m, f = f)
@@ -168,9 +194,15 @@ function fit_age_synthesis(obs_catch::AbstractVector{<:Real},
         if isnothing(x0)
             n_params = InferenceBridge.parameter_dimension(turing_model)
             x0 = zeros(Float64, n_params)
-            if n_params >= 1; x0[1] = log(100.0); end
-            if n_params >= 2; x0[2] = log(0.35); end
-            if n_params >= 3; x0[3] = 0.0; end
+            if n_params >= 1
+                x0[1] = log(100.0)
+            end
+            if n_params >= 2
+                x0[2] = log(0.35)
+            end
+            if n_params >= 3
+                x0[3] = 0.0
+            end
         end
         return InferenceBridge.fit_map(turing_model, x0; kwargs...)
     elseif method === :mcmc
@@ -198,6 +230,18 @@ end
                          sampler = nothing, n_samples = 1000,
                          n_chains = 1, rng = Random.default_rng(),
                          kwargs...) -> Any
+
+Draws posterior MCMC samples from [`bayesian_age_synthesis`](@ref) via
+`InferenceBridge.sample_posterior` (defaulting to `NUTS()`).
+
+# Inputs
+- `obs_catch`: Observed annual catch series.
+- `obs_indices`: Observed relative survey abundance indices.
+- `age_comps`: Vector of [`AgeCompositionData`](@ref) observations.
+- `sampler`, `n_samples`, `n_chains`, `rng`: MCMC sampling options.
+
+# Outputs
+- `MCMCChains.Chains` (single chain) or vector of chains.
 """
 function sample_age_synthesis(obs_catch::AbstractVector{<:Real},
                               obs_indices::AbstractVector{<:Real},
@@ -216,7 +260,19 @@ end
     vi_age_synthesis(obs_catch, obs_indices, age_comps;
                      family = :meanfield, max_iter = 100,
                      n_samples = 1000, rng = Random.default_rng(),
-                     kwargs...) -> Any
+                     kwargs...) -> ViResult
+
+Fits a Gaussian variational approximation to [`bayesian_age_synthesis`](@ref) via
+`InferenceBridge.fit_vi`.
+
+# Inputs
+- `obs_catch`: Observed annual catch series.
+- `obs_indices`: Observed relative survey abundance indices.
+- `age_comps`: Vector of [`AgeCompositionData`](@ref) observations.
+- `family`, `max_iter`, `n_samples`, `rng`: Variational inference options.
+
+# Outputs
+- [`InferenceBridge.ViResult`](@ref).
 """
 function vi_age_synthesis(obs_catch::AbstractVector{<:Real},
                           obs_indices::AbstractVector{<:Real},

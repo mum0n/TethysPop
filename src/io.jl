@@ -161,8 +161,7 @@ end
     PenaltyControls
 
 Penalty weights used in the objective function, read from the `[penalties]`
-section of `config.toml`. Every value here was previously a literal in
-`src/objective.jl`.
+section of `config.toml`.
 
 # Fields
 - `rec_dev_sd::Float64`: prior standard deviation for recruitment deviations in the
@@ -188,8 +187,7 @@ end
     DecisionControls
 
 Decision-table thresholds used by [`project_population`](@ref), read from the
-`[decision]` section of `config.toml`. Every threshold was previously a literal in
-`src/simulation_projection.jl`.
+`[decision]` section of `config.toml`.
 
 # Fields
 - `sb_bo_thresholds::Vector{Float64}`: spawning-biomass thresholds as fractions of
@@ -473,8 +471,7 @@ function _load_decision(cfg::AbstractDict, path::AbstractString)
     bo_t = Config.load_reals(d, "sb_bo_thresholds", where)
     bmsy_t = Config.load_reals(d, "sb_bmsy_thresholds", where)
     u_t = Config.load_reals(d, "u_umsy_thresholds", where)
-    # `DecisionMetrics` has a fixed number of threshold fields, so the configured
-    # vectors must match them. An explicit message beats an index error later.
+    # Validate configured vector lengths against the fixed fields of `DecisionMetrics`.
     length(bo_t) == 2 ||
         error("'sb_bo_thresholds' in $where must have 2 entries (one per DecisionMetrics field), got $(length(bo_t)).")
     length(bmsy_t) == 2 ||

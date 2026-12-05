@@ -1,15 +1,17 @@
 # ------------------------------------------------------------------------------------
-# Solvers: one shared root-finding facility, backed by Roots.jl.
+# Solvers: shared scalar and vector root-finding facility backed by Roots.jl.
 #
-# This module exists to be the single place where scalar and vector root solving
-# happens. Before it, `src/cohort_analysis.jl` and `src/baranov_msy.jl` each carried
-# their own hand-written Newton-Raphson loop with its own convergence constants and
-# its own bracketing behaviour; both are now expressed in terms of the two entry
-# points below. Roots.jl supplies the methods; this module supplies only the wrappers
-# that keep the assessment-specific problem formulation (and its named tolerance and
-# iteration parameters) at the call site.
+# Provides scalar root bracketing/secant search and vector Newton-Raphson iteration
+# used across Baranov catch inversion, Virtual Population Analysis, per-recruit
+# reference points, and multi-fleet MSY equilibrium calculations.
 # ------------------------------------------------------------------------------------
 
+"""
+    TethysPop.Solvers
+
+Shared numerical root-finding module providing [`solve_scalar_root`](@ref) and
+[`solve_newton_vector`](@ref).
+"""
 module Solvers
 
 using Roots
@@ -20,76 +22,94 @@ export solve_scalar_root, solve_newton_vector
 """
     solve_scalar_root(f, guess; lower = 0.0, upper = 100.0, tol = 1e-10) -> Float64
 
-Find a single real root of `f(x) = 0` near `guess`, searching inside `[lower, upper]`.
+Finds a single real root of `f(x) = 0` near `guess` within `[lower, upper]`.
 
-Backed by `Roots.find_zero` on a bracketing method (`Bisection`), which converges
-from any bracket that contains an odd number of roots. A bracket method is used
-deliberately: the Baranov catch residual below very low `F` is poorly scaled, so the
-plain secant method that `find_zero` would otherwise choose can step out of the
-physically admissible range.
+When `f(lower)` and `f(upper)` straddle zero, bisection (`Roots.Bisection()`) is used
+to guarantee convergence inside the admissible bracket (preventing secant excursions
+into negative fishing mortality when Baranov catch residuals flatten near zero). When
+the bracket endpoints share the same sign, the solver falls back to a secant iteration
+(`Roots.Order1()`) initialized at `guess`, raising an error if neither converges.
 
-If the bracket does not straddle a root (same sign at both endpoints), falls back
-to a secant method (`Roots.Order1()`) seeded from `guess`. Throws an informative
-error if both methods fail.
+# Inputs
+- `f`: Scalar residual function returning a `Real` (compatible with `ForwardDiff`).
+- `guess`: Initial root estimate.
+- `lower`, `upper`: Admissible search bracket bounds (`upper > lower`).
+- `tol`: Absolute convergence tolerance `xatol` passed to `Roots.find_zero`.
 
-`f` must be scalar and return a `Real`, so it is compatible with `ForwardDiff`
-differentiation.
-
-# Arguments
-- `f`: residual function, zero at the root.
-- `guess`: starting value.
-- `lower`, `upper`: search bracket; the root is returned inside it.
-- `tol`: absolute root tolerance passed to `Roots`.
+# Outputs
+- `Float64`: Converged root `x` satisfying `f(x) ≈ 0`.
 """
-function solve_scalar_root(f::Function, guess::Real;
-                           lower::Real = 0.0, upper::Real = 100.0, tol::Real = 1.0e-10)
+function solve_scalar_root(
+    f::Function,
+    guess::Real;
+    lower::Real = 0.0,
+    upper::Real = 100.0,
+    tol::Real = 1.0e-10
+)
     upper > lower || error("require upper ($upper) > lower ($lower).")
     isfinite(guess) || error("guess must be finite, got $guess.")
     lo = min(lower, upper)
     hi = max(lower, upper)
-    # Try bisection first (robust bracketing). If the bracket does not straddle
-    # a root (f(lo) and f(hi) have the same sign), fall back to a secant method
-    # seeded from the guess, which does not require a sign change.
+
     flo, fhi = f(lo), f(hi)
     if flo == 0.0
-        return lo
+        return Float64(lo)
     end
     if fhi == 0.0
-        return hi
+        return Float64(hi)
     end
     if sign(flo) != sign(fhi)
         return find_zero(f, (lo, hi), Roots.Bisection(), xatol = tol, maxiter = 200)
     end
-    # Bracket does not straddle a root — fall back to secant (Order1).
+
+    # Bracket does not straddle a root; fall back to secant iteration from guess.
     try
         return find_zero(f, guess, Roots.Order1(), xatol = tol, maxiter = 200)
     catch
-        error("solve_scalar_root: no root found in bracket [$lo, $hi] and secant " *
-              "fallback from guess=$guess also failed. f(lo)=$flo, f(hi)=$fhi.")
+        error(
+            "solve_scalar_root: no root found in bracket [$lo, $hi] and secant " *
+            "fallback from guess=$guess failed. f(lo)=$flo, f(hi)=$fhi."
+        )
     end
 end
 
 """
-    solve_newton_vector(F, J, x0; tol = 1e-10, max_iter = 100, lower = nothing, upper = nothing) -> Vector{Float64}
+    solve_newton_vector(F, J, x0; tol = 1e-10, max_iter = 100,
+                        lower = nothing, upper = nothing) -> Vector{Float64}
 
-Solve a system `F(x) = 0` by Newton's method with an explicitly supplied analytic
-Jacobian `J`. `x0` is the starting vector. Each iteration solves the linear system
-``J\\,dx = -F`` and updates ``x \\leftarrow x + dx``, so no inverse is formed.
-Iteration stops when ``\\|F\\|_2 < \\text{tol}`` or after `max_iter` iterations, and
-non-convergence is reported as an error with the final residual norm.
+Solves a nonlinear vector system ``\\mathbf{F}(\\mathbf{x}) = \\mathbf{0}`` via
+Newton-Raphson iteration using an analytic Jacobian ``\\mathbf{J}(\\mathbf{x})``.
 
-Optional `lower` / `upper` bounds are applied to `x` after each step, so the iterate
-stays inside the admissible box. Passing `nothing` leaves a parameter unbounded.
+At each iteration, the linear system ``\\mathbf{J}(\\mathbf{x}_k)\\,\\Delta\\mathbf{x} =
+\\mathbf{F}(\\mathbf{x}_k)`` is solved directly by matrix factorization and updated via
+``\\mathbf{x}_{k+1} = \\mathbf{x}_k - \\Delta\\mathbf{x}``, projecting onto the box
+``[\\text{lower}, \\text{upper}]`` when bounds are provided. Iteration terminates when
+``\\|\\mathbf{F}(\\mathbf{x})\\|_2 < \\text{tol}`` or raises an error after `max_iter`
+steps.
 
-This is the single Newton implementation in the package.
+# Inputs
+- `F`: Vector residual callable `F(x) -> Vector{Float64}`.
+- `J`: Analytic Jacobian callable `J(x) -> Matrix{Float64}`.
+- `x0`: Initial parameter vector of length `n`.
+- `tol`: Euclidean norm convergence threshold on `F(x)`.
+- `max_iter`: Maximum allowed Newton iterations.
+- `lower`, `upper`: Optional element-wise box constraints of length `n`.
+
+# Outputs
+- `Vector{Float64}`: Converged solution vector `x`.
 """
-function solve_newton_vector(F::Function, J::Function, x0::AbstractVector{<:Real};
-                              tol::Real = 1.0e-10, max_iter::Integer = 100,
-                              lower::Union{Nothing, AbstractVector} = nothing,
-                              upper::Union{Nothing, AbstractVector} = nothing)
+function solve_newton_vector(
+    F::Function,
+    J::Function,
+    x0::AbstractVector{<:Real};
+    tol::Real = 1.0e-10,
+    max_iter::Integer = 100,
+    lower::Union{Nothing, AbstractVector} = nothing,
+    upper::Union{Nothing, AbstractVector} = nothing
+)
     n = length(x0)
-    !isnothing(lower) && length(lower) == n || error("lower bound must have $n elements.")
-    !isnothing(upper) && length(upper) == n || error("upper bound must have $n elements.")
+    isnothing(lower) || length(lower) == n || error("lower bound must have $n elements.")
+    isnothing(upper) || length(upper) == n || error("upper bound must have $n elements.")
     max_iter >= 1 || error("max_iter must be at least 1.")
 
     x = collect(Float64, x0)
@@ -97,8 +117,9 @@ function solve_newton_vector(F::Function, J::Function, x0::AbstractVector{<:Real
     iters = 0
     while norm(fx) >= tol
         iters += 1
-        iters > max_iter &&
-            error("Newton iteration did not converge in $max_iter iterations (‖F‖ = $(norm(fx))).")
+        iters > max_iter && error(
+            "Newton iteration did not converge in $max_iter iterations (‖F‖ = $(norm(fx)))."
+        )
         dx = J(x) \ fx
         x .-= dx
         if !isnothing(lower) || !isnothing(upper)

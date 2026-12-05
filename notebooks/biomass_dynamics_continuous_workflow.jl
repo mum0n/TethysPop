@@ -77,7 +77,7 @@ overshoots `K` when `r Δt` is large, which is why the semi-implicit form is use
 
 # ╔═╡ 20000002-0000-0000-0000-000000000002
 md"""
-## 1. Configuration
+## Configuration
 
 All parameters come from `data/continuous_biomass/config.toml`; nothing is defaulted in
 code.
@@ -105,7 +105,7 @@ end
 
 # ╔═╡ 30000005-0000-0000-0000-000000000005
 md"""
-## 2. Deterministic Trajectory
+## Deterministic Trajectory
 
 `integrate_continuous_biomass` returns `n_hours + 1` frames including the initial state.
 Biomass should stay within `[0, K]` throughout.
@@ -125,7 +125,7 @@ end
 
 # ╔═╡ 30000007-0000-0000-0000-000000000007
 md"""
-## 3. Biological Reference Points
+## Biological Reference Points
 
 Biological reference points correspond to the stationary production equilibrium where $\frac{dB}{dt} = 0$:
 
@@ -155,7 +155,7 @@ end
 
 # ╔═╡ 30000009-0000-0000-0000-000000000009
 md"""
-## 4. Effect of the Integration Step
+## Effect of the Integration Step
 
 The continuous form's value is the choice of `dt`. `dt = 1` reproduces the discrete map;
 smaller `dt` resolves within-year timing. Because the scheme is exact for constant
@@ -177,7 +177,7 @@ end
 
 # ╔═╡ 30000011-0000-0000-0000-000000000011
 md"""
-## 5. Stochastic Ensembles
+## Stochastic Ensembles
 
 `simulate_continuous_biomass` runs many realisations, each perturbing `r` by a
 multiplicative lognormal factor, and returns the biomass trajectories and the matching
@@ -200,7 +200,7 @@ end
 
 # ╔═╡ 30000013-0000-0000-0000-000000000013
 md"""
-## 6. Bayesian State-Space Version
+## Bayesian State-Space Version
 
 Fitted with the same three engines as every other model in the package: MAP via `Optim`,
 posterior via NUTS, and variational inference via `AdvancedVI`.
@@ -240,7 +240,7 @@ end
 
 # ╔═╡ 30000017-0000-0000-0000-000000000017
 md"""
-## 7. Posterior Ensembles and Projection
+## Posterior Ensembles and Projection
 
 Posterior draws can be saved to a Zarr archive and replayed at each projection step, so
 uncertainty enters the transition at every step rather than being resolved once at the
@@ -266,7 +266,7 @@ end
 
 # ╔═╡ 30000019-0000-0000-0000-000000000019
 md"""
-## 8. Summary
+## Summary
 
 - Continuous logistic dynamics integrate with a semi-implicit Euler step that is exact
   for constant removal within a step and cannot overshoot `K`.
@@ -275,7 +275,7 @@ md"""
 - Reference points are closed-form at equilibrium: `B_MSY = K/2`, `MSY = rK/4`.
 - The Bayesian version fits the same recursion as a state-space model, with process noise
   scaling on biomass, and uses the same three inference engines as every other model.
-""
+"""
 
 # ╔═╡ Cell order:
 # ╠═20000001-0000-0000-0000-000000000001

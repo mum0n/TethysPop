@@ -1,14 +1,18 @@
 # ------------------------------------------------------------------------------------
-# Module for Continuous Multi-Stage Delay Differential Equation Models
+# Module for continuous multi-stage delay differential and delay-difference models.
 # ------------------------------------------------------------------------------------
 
 """
     TethysPop.DelayDifferential
 
-Continuous size- and stage-structured delay differential population dynamics:
-- Multi-stage coupled DDE systems with developmental and maternal reproductive delay lags.
-- Density-dependent natural and habitat-constrained mortality.
-- Intra-annual seasonal time steps with pulse catch removals.
+Continuous stage- and sex-structured delay differential equation (DDE) population
+dynamics (Choi 2023) and Deriso-Schnute delay-difference dynamics (Deriso 1980;
+Schnute 1985):
+- Multi-stage coupled DDE systems resolving 1-year moult lags and 7–9 year maternal
+  reproductive delays with cubic Hermite history interpolation.
+- First-order natural mortality and second-order habitat-constrained crowding mortality.
+- Intra-annual time steps with impulsive seasonal catch removals.
+- Deriso-Schnute delay-difference projections and Bayesian state-space inference.
 """
 module DelayDifferential
 

@@ -1,15 +1,19 @@
 # Precautionary Harvest Control Rules (HCR) and Feedback Simulation.
 
 """
-Precautionary Harvest Control Rule parameters.
+    HockeyStickHCR(blim, bpa, flow, ftarget)
+
+Precautionary piecewise-linear harvest control rule parameters.
 
 # Fields
-- `blim::Float64`: Biomass limit threshold ``B_{\\mathrm{lim}}``. Below this level,
-  fishing mortality is reduced to ``F_{\\mathrm{low}}`` or zero to avoid recruitment overfishing.
-- `bpa::Float64`: Precautionary biomass threshold ``B_{\\mathrm{pa}}`` (or ``B_{\\mathrm{trigger}}``).
-  Above this level, target fishing mortality ``F_{\\mathrm{target}}`` is maintained.
-- `flow::Float64`: Residual or minimum fishing mortality ``F_{\\mathrm{low}} \\ge 0`` when ``B \\le B_{\\mathrm{lim}}``.
-- `ftarget::Float64`: Target fishing mortality ``F_{\\mathrm{target}}`` (e.g. ``F_{\\mathrm{msy}}`` or ``F_{\\mathrm{pa}}``).
+- `blim::Float64`: Limit biomass threshold ``B_{\\mathrm{lim}}``. Below this level,
+  prescribed fishing mortality is held at ``F_{\\mathrm{low}}``.
+- `bpa::Float64`: Precautionary trigger biomass ``B_{\\mathrm{pa}} > B_{\\mathrm{lim}}``.
+  Above this level, target fishing mortality ``F_{\\mathrm{target}}`` is applied.
+- `flow::Float64`: Minimum or residual fishing mortality ``F_{\\mathrm{low}} \\ge 0``
+  [``\\mathrm{yr}^{-1}``] when ``B \\le B_{\\mathrm{lim}}``.
+- `ftarget::Float64`: Target fishing mortality ``F_{\\mathrm{target}} \\ge F_{\\mathrm{low}}``
+  [``\\mathrm{yr}^{-1}``].
 """
 struct HockeyStickHCR
     blim::Float64
@@ -122,14 +126,16 @@ function apply_tac_stabilizer(
 end
 
 """
-Result of a closed-loop Management Strategy Evaluation (MSE) feedback simulation.
+    MseResult
+
+Container for closed-loop Management Strategy Evaluation (MSE) simulation trajectories.
 
 # Fields
-- `years::Vector{Int}`: Simulation horizon years.
-- `true_biomass::Vector{Float64}`: Operating model true latent biomass trajectory.
-- `observed_biomass::Vector{Float64}`: Assessment/survey perceived biomass trajectory.
-- `catches::Vector{Float64}`: Realized catch removals.
-- `harvest_rate::Vector{Float64}`: Realized harvest rates ``C_t / B_t``.
+- `years::Vector{Int}`: Simulation calendar years.
+- `true_biomass::Vector{Float64}`: Latent operating-model biomass trajectory ``B_t`` [mass].
+- `observed_biomass::Vector{Float64}`: Perceived assessment biomass trajectory ``\\hat{B}_t`` [mass].
+- `catches::Vector{Float64}`: Realized annual catch removals ``C_t`` [mass].
+- `harvest_rate::Vector{Float64}`: Realized exploitation fraction ``C_t / B_t``.
 """
 struct MseResult
     years::Vector{Int}
@@ -280,12 +286,14 @@ specification is user-level rather than compiled into the model body.
     impl_sd ~ truncated(Normal(prior_impl_sd, prior_impl_sd_sd),
                         impl_sd_lower, impl_sd_upper)
 
-    b = Vector{Float64}(undef, nt)
+    T = promote_type(typeof(k), typeof(r), typeof(proc_sd), typeof(obs_sd),
+                     typeof(impl_sd), Float64)
+    b = Vector{T}(undef, nt)
     b[1] ~ truncated(Normal(observed_biomass[1], prior_b0_sd), b0_lower, k)
 
     for t in 1:(nt - 1)
-        esc = max(b_floor, b[t] - catches[t])
-        mu_next = esc + r * esc * (1.0 - esc / k)
+        p_t = r * b[t] * (1.0 - b[t] / k)
+        mu_next = max(b_floor, b[t] - catches[t] + p_t)
         b[t + 1] ~ truncated(Normal(mu_next, proc_sd_scale * proc_sd * b[t]),
                              b_floor, 2.0 * k)
     end

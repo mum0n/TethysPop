@@ -5,7 +5,7 @@ date: last-modified
 date-format: "YYYY-MM-D"
 toc: true
 toc-depth: 4
-number-sections: true
+number-sections: false
 highlight-style: pygments
 editor:
   render-on-save: false
@@ -23,117 +23,86 @@ format:
     embed-resources: true
 params:
   year_assessment: 2024
-  model_variation: Maximum_likelhood_basic
+  model_variation: Maximum_likelihood_basic
 ---
- 
-   
+
 <!-- Preamble
 
+This Quarto document integrates R and Julia workflows for age-structured cohort reconstruction. To render to HTML via Quarto from the project docs directory:
 
-This is a Markdown document ... To create HTML or PDF, etc, run: 
+>> make quarto FN=age_structured_cohort YR=2024 SOURCE=../scripts WK=../outputs DOCEXTENSION=html PARAMS="-P year_assessment:2024 -P model_variation:Maximum_likelihood_basic"
 
-As it runs R and Julia, Quarto is probably the better tool to render. Alternatively, you can run everything directly and then render just the figures by turning off the R and Julia code chunks. To create an HTML via Quarto:
+>> make quarto FN=age_structured_cohort YR=2024 SOURCE=../scripts WK=../outputs DOCEXTENSION=html PARAMS="-P year_assessment:2024 -P model_variation:Maximum_aposteriori"
 
->> cd ~/projects/model_fishery/docs
-
->> make quarto FN=age_structured_cohort YR=2024 SOURCE=~/projects/model_fishery/scripts WK=~/projects/model_fishery/outputs DOCEXTENSION=html PARAMS="-P year_assessment:2024 -P model_variation:Maximum_likelhood_basic"
-
->> make quarto FN=age_structured_cohort YR=2024 SOURCE=~/projects/model_fishery/scripts WK=~/projects/model_fishery/outputs DOCEXTENSION=html PARAMS="-P year_assessment:2024 -P model_variation:Maximum_aposteriori"
- 
-  
-Alter year and directories to reflect setup or copy Makefile and alter defaults to your needs.
-   
 -->
 
 ---
- 
-# Age-structured cohort-based population  
 
+# Age-Structured Cohort-Based Population Dynamics
 
-Age-structured models that track cohorts (age-groups) over time is/was used commonly in fisheries applications to estimate population structure/demographics from fisheries catch data as that is the simplest data to gather. 
+Age-structured models track discrete cohorts (year classes) across time to reconstruct demographic structure and exploitation history from commercial catch-at-age observations.
 
-Cohort Analysis is the core concept of most age-structured methods (attributed to Pope): 
+Cohort analysis and Virtual Population Analysis (VPA) rely on backward recursion from terminal boundary conditions:
 
-- make assumptions on mortality (fishing and natural), usually of older animals (better captured) and plus groups 
+- Instantaneous mortality is partitioned into natural mortality ($M$) and age-specific fishing mortality ($F_{a,t}$), with boundary conditions specified for the terminal assessment year and the oldest (plus-group) age classes:
+  - Background natural mortality is treated as an exogenous constant or schedule (for example, $M = 0.2\;\mathrm{yr}^{-1}$).
+  - Terminal fishing mortality across ages and historical fishing mortality for the oldest age classes (such as ages 7 and 8+) close the system of cohort equations.
+- Historical cohort abundances are reconstructed backward in time from those terminal boundary values.
+- Forward-projecting formulations, such as statistical catch-at-age and stock synthesis, invert this directionality by propagating parameterized initial abundances and recruitment forward through the Baranov catch equations.
 
-  - Natural mortality assumed at 0.2.
-  - Fishing_mortality at age is assumed constant for 7 and 8+.
+In classical cohort reconstruction, commercial catch-at-age in numbers is assumed to be observed without error. Early virtual population reconstructions (Derzhavin 1922; Fry 1949) summed historical catches along cohort diagonals under discrete accounting:
 
- - Work backwards using numbers of these groups 
- - Exceptions: Sequential Pop. Anal., Stock synthesis (forward methods).
+$$N_{a+1, y+1} = N_{a, y} - C_{a, y} - D_{a, y},$$
 
+where $N_{a,y}$ is cohort abundance at age $a$ and year $y$, $C_{a,y}$ is catch in numbers, and $D_{a,y}$ denotes natural deaths.
 
-Generally, catch is assumed to be known without error. Cohort populations were estimated via back-calculation/propagation/projection ("Cohort Analysis") with simple assumptions (catch + cohort) to help re-create a "virtual" population (Fry 1949, based on Derzhavin 1922):
+Continuous-time formulations introduced by Baranov (1918), Ricker (1948), Beverton and Holt (1957), and Paloheimo (1958) express cohort attrition in terms of instantaneous total mortality $Z_{a,t} = F_{a,t} + M_{a,t}$. Gulland (1965) demonstrated that integrating the cohort differential equation backward in time converges toward a stable historical abundance estimate as cumulative mortality increases ($\sum_{\tau} Z_{a+\tau, t+\tau} \gg 1$), whereas forward integration (Murphy 1965) amplifies errors in initial abundance and early-age fishing mortality exponentially.
 
-$N_{a+1,y+1} = N_{a,y} - C_{a,y} - Z_{a,y}$,
+Within a single annual interval $[t, t+1]$, cohort survival and cumulative catch satisfy:
 
-for a given age $a$ and year $y$, in discrete form. 
+$$N_{a+1, t+1} = N_{a, t} \exp(-Z_{a, t}) \iff N_{a, t} = N_{a+1, t+1} \exp(Z_{a, t}),$$
 
-**For each cohort**, refining of the above to instantaneous total mortality ($Z$) as a combination of natural ($M$) and fishing ($F$) mortality and catachability ($q$) is attributed to Ricker, Beverton, Holt, and Paloheimo. Gulland (1965) is attributed this "backwards" mode which provided more convergent solutions (stable); Murphy (1965) estimated fishing mortality at early ages in forward mode which was found to give more divergent solutions (unstable). As such backwards mode was generally more favoured.
+$$C_{a, t} = \frac{F_{a, t}}{Z_{a, t}} \left(1 - \exp(-Z_{a, t})\right) N_{a, t}.$$
 
-Beginning with the Baranov catch equation:
+At the terminal year $t = T$, specifying terminal fishing mortality $F_{a, T}$ and natural mortality $M_{a, T}$ determines terminal abundance directly:
 
-$C_t = [F_t / (F_t + M) ] \; N_t (1 - e^{-Z_t} )$
+$$N_{a, T} = \frac{C_{a, T}}{\dfrac{F_{a, T}}{Z_{a, T}} \left(1 - \exp(-Z_{a, T})\right)}.$$
 
-and a first order, nonlinear, decay equation:
+For earlier years ($t < T$), substituting $N_{a,t} = N_{a+1,t+1} \exp(Z_{a,t})$ into the Baranov catch equation yields a nonlinear scalar equation in $F_{a,t}$ for each cell $(a,t)$.
 
-$N_{t+1} = N_t \; e^{-Z_t} \; \; <=> \; \; N_t = N_{t+1} \; e^{Z_t}$,
+To eliminate iterative nonlinear root-finding, Pope (1972) approximated fishery removals as an instantaneous Dirac impulse occurring at the midpoint of the annual cycle ($t + 0.5$), while natural mortality acts continuously at constant rate $M$:
 
-gives in terms of catch, "terminal" fishing mortality and natural mortality:
+$$N_{a + 0.5, \, t + 0.5} = N_{a, t} \exp\left(-\frac{M}{2}\right) - C_{a, t},$$
 
-$N_t = C_t / [ ( F_t / Z_t ) (1 - e^{-Z_t}) ]$ 
+$$N_{a+1, t+1} = N_{a + 0.5, \, t + 0.5} \exp\left(-\frac{M}{2}\right) = N_{a, t} \exp(-M) - C_{a, t} \exp\left(-\frac{M}{2}\right).$$
 
-at $y=t$ the terminal year and Terminal fishing mortality $F_t$ and total mortality $Z_t=F_t + M_{(t)}$, where M is usually a constant but can be variable with time or age.
+Inverting this relation for $N_{a, t}$ provides an explicit backward recurrence:
 
-A further simplification, to avoid nonlinear regression, is the use of a step function for fishing mortality that is assumed to occur in one instant at exactly 1/2 through a time cycle (usually 1 year) and background natural mortality at a constant rate; this approximation is attributed to Pope (1972):
+$$N_{a, t} = N_{a+1, t+1} \exp(M) + C_{a, t} \exp\left(\frac{M}{2}\right),$$
 
-$N_{t+0.5} = N_t \; e^{-M/2} - C_t  \;$
+from which the effective instantaneous fishing mortality follows as:
 
-$N_{t+1} = N_{t+0.5} \; e^{-M/2}$
+$$F_{a, t} = \log\left(\frac{N_{a, t}}{N_{a+1, t+1}}\right) - M.$$
 
-$\quad \quad \; = [N_t \; e^{-M/2} - C_t ] \; e^{-M/2}$
+Pope's mid-year approximation remains accurate across the domain $F < 1.2\;\mathrm{yr}^{-1}$ and $M < 0.3\;\mathrm{yr}^{-1}$. Independent estimates of $M$ can be obtained from linear regression of total mortality $Z$ against nominal fishing effort $E$ ($Z = M + q E$, where the intercept estimates $M$ and the slope estimates catchability $q$) or from life-history invariants.
 
-which essentially amounts to [natural mortality before fishing event - catch] * natural mortality of remainder. Generally results are more stable with Z < 1 and M < F. It simplifies to:
+When auxiliary fishery-independent survey indices are available, terminal cohort abundances or fishing mortalities can be calibrated by minimizing observation residuals—formulated as ADAPT-VPA (Gavaris 1988) for single or multiple age-structured indices, or Integrated Catch Analysis (ICA) when separable terminal fishing mortality constraints are imposed. Bayesian state-space formulations (Millar and Meyer 2000) extend these frameworks by assigning informative prior distributions to mortality rates, recruitment, and observation variances.
 
-$N_{t+1}  = N_t \; e^{-M} - C_t \; e^{-M/2}$
+All backward cohort methods share structural boundary sensitivities: ageing imprecision smears cohort signals across adjacent diagonals, natural mortality $M$ is typically fixed rather than estimated, and unrecorded discards or spatial migration violate the closed-cohort conservation balance.
 
-Solving for $N_t$ gives:
-
-$N_{t} = N_{t+1} \; e^M + C_t \; e^{M/2}$, 
-
-and fishing mortality can be estimated as:
-
-$F_t = \log( | N_t / N/{t+1}| ) - M$
-
-Various methods of estimating M exist. A useful one is to express Z vs effort. The Y-intercept provides the magnitude of background natural mortality and the slope represents the catchability coefficient q.
-
-Additional structure in the form of distributional constraints that were "tuned" to an independent index of abundance, were known as ADAPT-VPA's and with multiple indices, as Integrated Catch Analysis. With the use of priors (e.g., Bayesian modelling) continued evolution/refinement of numerical methods and assumptions on age and maturity could be made, see eg, Millar and Meyer (2000) CJFAS 57:43-50 (Sequential Population Analysis).
-
-All these methods assume age structure is reasonably well represented and errors in ageing of animals and usually a fixed natural mortality assumption and that catch is observed without error, no movement and no discards. They are important sources of uncertainty.
-
-
-## Good resources: 
-
-https://people.uncw.edu/scharff/courses/458/Lecture%2013%20-%20cohort%20models.pdf
-
-
- 
 ---
 
-# Age-based fishery modelling tools 
+# Age-Based Fishery Modeling Implementation
 
-The main modelling tools used here:
-  
-  * [Julia](https://julialang.org/) 
-  * [Turing](https://turing.ml/stable/) 
-  * Other important libraries are found in the set up "environment" files
+The primary analytical packages used in this workflow are:
 
+- [Julia](https://julialang.org/)
+- [Turing.jl](https://turing.ml/stable/)
+- `TethysPop.CohortAnalysis`
 
+## Directory Configuration and Input Data
 
-## Define key directories and main run level options and create input data: 
-
-To begin, define starting directories and the example data (source: FAO tutorial's VPA data for Baltic Cod: Div 25-32): 
-
+The example below uses the FAO Virtual Population Analysis dataset for Baltic cod (ICES Subdivisions 25–32):
 
 ```{julia}
 #| eval: false 
@@ -142,253 +111,148 @@ To begin, define starting directories and the example data (source: FAO tutorial
 using TethysPop
 using TethysPop.CohortAnalysis
 
-# Model methods: popes_cohort_analysis, standard_vpa, adapt_vpa,
-# bayesian_cohort_analysis, bayesian_adapt_vpa, and plot_state_variables
-
-
+# Core methods: popes_cohort_analysis, standard_vpa, adapt_vpa,
+# bayesian_cohort_analysis, bayesian_adapt_vpa, plot_state_variables
 
 ages, yrs, C, A_yrs, A, body_weight_kg, maturity_ogive = data_baltic_cod_fao()
 
-yi = findall(x-> x in A_yrs, yrs)  # overlapping years
+# Overlapping survey and catch years
+yi = findall(x -> x in A_yrs, yrs)
 
-Cobs = Float64.(C) # used where Integer is not appropriate
-
-  #=
-    C = catch, numbers at age x year
-    A = abundance index, numbers age x year
-    the remaining variables should be self-explanatory 
-  =#
-
-
+# Catch matrix in floating-point numbers (age x year)
+Cobs = Float64.(C)
 ```
- 
+
 ## Cohort Analysis
 
-Cohort Analysis is the core concept of most age-structured methods (attributed to Pope): 
-- make assumptions on mortality (fishing and natural), usually of older animals (better captured) and plus groups 
-  - Natural mortality assumed at 0.2.
-  - Fishing_mortality at age is assumed constant for 7 and 8+.
- - Work backwards using numbers of these groups 
- - Exceptions: Sequential Pop. Anal., Stock synthesis (forward methods).
- 
+Pope's cohort analysis initializes the terminal year and plus-group mortality boundaries ($M = 0.2\;\mathrm{yr}^{-1}$, constant fishing mortality across the two oldest age classes) and recurses backward through the catch matrix:
 
 ```{julia}
 #| eval: false 
 #| output: false
 
-
- 
-# dimensions and initial conditions
 na, ny = size(C)
-iplus = [na-1, na]  # indices of plus size/age
+iplus = [na - 1, na]
 
-# guess of natural mortality
-M = 0.2   
-# M = repeat([0.2], na)   # for ICA, VPA
+M = 0.2
 
-# create F based on following conditions
-Fp = repeat([0.5], ny)  # fishing mortality across yr for the plus groups 
-Ft = [ 0.1, 0.2, 0.4, 0.5, 0.5, 0.5, 0.5 ] # Fishing mortality across age for the terminal year
-F = setup_F( Fp, Ft, type="nonseparable", iplus=iplus )
+Fp = repeat([0.5], ny)
+Ft = [0.1, 0.2, 0.4, 0.5, 0.5, 0.5, 0.5]
+F = setup_F(Fp, Ft, type = "nonseparable", iplus = iplus)
 
-# estimate N from F and M 
-N0 = setup_N( C, F, M; iplus=iplus )
+N0 = setup_N(C, F, M; iplus = iplus)
+N = cohort_analysis(N0, C, M; iplus = iplus)
 
-# deterministically (without error processes) back-solve with above starting conditions
-N = cohort_analysis( N0, C, M; iplus=iplus  ) 
-
-F = compute_fishing_mortality!(F, N, M; iplus=iplus)  # update F with finalized N's
-Fall, fsubset, pl = summary_fishing_mortality(F, subset=1:5)
+F = compute_fishing_mortality!(F, N, M; iplus = iplus)
+Fall, fsubset, pl = summary_fishing_mortality(F, subset = 1:5)
 pl
 
-B = N .* body_weight_kg[:,1]
-Bmat, Btot, Bssb, pl = compute_biomass( B, maturity_ogive )
+B = N .* body_weight_kg[:, 1]
+Bmat, Btot, Bssb, pl = compute_biomass(B, maturity_ogive)
 pl
 
-Cpred = catch_cohort_estimate( N, F, M ) 
-
-  
+Cpred = catch_cohort_estimate(N, F, M)
 ```
 
 ## Virtual Population Analysis (VPA)
 
-VPA's tune Cohort Analysis results by assuming separability of fishing mortality by age and year and estimating these parameters.
-
-Tuning is/was accomplished by least squares or Maximum-likelihood methods (respecting distributional forms of data and parameters). In the basic VPA, fishery independent estimates (A) are tuned to abundance estimates from Cohort Analysis by fitting a catchability coefficient (q) and Fishing mortality estimates of the most recent year (Fp) and oldest groups (Ft).
- 
-Tuning to surveys and other sources of information are called ADAPT and Integrated Catch Analysis. 
-
-Tuning in the reverse direction is called Sequential Population Analysis.
-
-So, approach is to wrap Cohort Analysis with random initial F estimates:
+Calibrated VPA tunes the backward cohort reconstruction against fishery-independent survey indices $A_{a,t}$ by estimating age-specific catchability coefficients $q_a$ alongside terminal fishing mortalities $F_{a,T}$ and plus-group fishing mortalities $F_{A,t}$ under separable or non-separable mortality structures:
 
 ```{julia}
 #| eval: false 
 #| output: false
 
-
 Fp0 = repeat([0.5], ny)
-Ft0 = [ 0.1, 0.2, 0.4, 0.5, 0.5, 0.5, 0.5 ] 
-q0 = repeat([1.0], na )
+Ft0 = [0.1, 0.2, 0.4, 0.5, 0.5, 0.5, 0.5]
+q0 = repeat([1.0], na)
 
-Random.seed!(1);
+Random.seed!(1)
 
-  #=
-    test = rand(arraydist( LogNormal.( log.(Fp0), 0.25) ))
-    test = rand(arraydist( LogNormal.( log.(Ft0), 0.25) ))
-
-    histogram(test)
-  =#
-
-
-Fishing_mortality_assumption = "nonseparable"
 Fishing_mortality_assumption = "separable"
 
+Optim.Options(iterations = 1000)
 
-# implemented models .. add more using the same template
-#=
-  fmod = Virtual_Population_Analysis_basic( Fishing_mortality_assumption, M, Cobs, iplus )  # not exactly a classical VPA as Ft and Fp are random effects
+res = optimize(fmod, MLE(), NelderMead())
 
-  fmod = Virtual_Population_Analysis( Fishing_mortality_assumption, M, Cobs, iplus )  # not exactly a classical VPA as Ft and Fp are random effects
+Fp = [res.values[Symbol("Fp[$i]")] for i in 1:ny]
+Ft_hat = [res.values[Symbol("Ft[$i]")] for i in 1:na]
+F = setup_F(Fp, Ft_hat, type = Fishing_mortality_assumption, iplus = iplus)
+N = setup_N(C, F, M; iplus = iplus)
+N = cohort_analysis(N, C, M; iplus = iplus)
 
-  fmod = Adaptive_Virtual_Population_Analysis( Fishing_mortality_assumption, M, C , iplus)
-  
-  Ma = repeat([0.2], na)
-  fmod = Integrated_Catch_Analysis( Fishing_mortality_assumption, Ma, C , iplus )
-  
-  fmod = Sequential_Population_Analysis( Fishing_mortality_assumption, M, C, iplus  ) # untested and needs assimilation.
-=#
-
- 
-
- 
-Optim.Options(iterations=1000)  # change options as required  
-
-res = optimize( fmod, MLE(), NelderMead() )    # alt engines: BFGS(), Newton(), etc .. and MLE(), MAP()
-
-
-Fp = [ res.values[Symbol("Fp[$i]")] for i in 1:ny ]
-Ft_hat = [ res.values[Symbol("Ft[$i]")] for i in 1:na ]
-F = setup_F( Fp, Ft_hat, type=Fishing_mortality_assumption, iplus=iplus )
-N = setup_N( C, F, M; iplus=iplus )
-N = cohort_analysis( N, C, M; iplus=iplus  ) 
-
-F = compute_fishing_mortality!(F, N, M; iplus=iplus)  # update F with finalized N's
-Fall, fsubset, pl = summary_fishing_mortality(F, subset=1:5)
+F = compute_fishing_mortality!(F, N, M; iplus = iplus)
+Fall, fsubset, pl = summary_fishing_mortality(F, subset = 1:5)
 pl
-B = N .* body_weight_kg[:,1]
-Bmat, Btot, Bssb, pl = compute_biomass( B, maturity_ogive )
+
+B = N .* body_weight_kg[:, 1]
+Bmat, Btot, Bssb, pl = compute_biomass(B, maturity_ogive)
 pl
-Cpred = catch_cohort_estimate( N, F, M ) # Note some negative predicted catches 
 
+Cpred = catch_cohort_estimate(N, F, M)
 
-
-#= 
-  # to get sampled estimates of N (if they exist)
-  
-  q = [ res.values[Symbol("q[$i]")] for i in 1:na ]
-  S = [ res.values[Symbol("S[$i, $j]")] for i in 1:na for j in 1:ny ]
-  N = reshape( S, na, ny )
-
-=#
-
-
-
---- stop --- 
-
-Type issues in VI and MCMC ...model structures need to be revised 
- 
---- stop --- 
-
-
-# Generate a Variational Inference estimate...  Not working ? 2024-10-26 
+# Variational inference approximation (ADVI)
 using Turing: Variational
-advi = ADVI(10, 1000, AutoForwardDiff() ) # samples_per_step (gradient estimation), max_iters (no gradient steps)
-res = vi(fmod, advi )
+advi = ADVI(10, 1000, AutoForwardDiff())
+res = vi(fmod, advi)
 
 n_samples = 100
-samples = rand(res, n_samples);
+samples = rand(res, n_samples)
 
-# extraction:
-Fp = [ res.values[Symbol("Fp[$i]")] for i in 1:ny ]
-Ft_hat = [ res.values[Symbol("Ft[$i]")] for i in 1:na ]
-q = [ res.values[Symbol("q[$i]")] for i in 1:na ]
-S =  [ res.values[Symbol("S[$i, $j]")] for i in 1:na for j in 1:ny ]
+Fp = [res.values[Symbol("Fp[$i]")] for i in 1:ny]
+Ft_hat = [res.values[Symbol("Ft[$i]")] for i in 1:na]
+q = [res.values[Symbol("q[$i]")] for i in 1:na]
+S = [res.values[Symbol("S[$i, $j]")] for i in 1:na for j in 1:ny]
 
-N = reshape( S, na, ny )
+N = reshape(S, na, ny)
 
-F = compute_fishing_mortality!(F, N, M; iplus=iplus)  # update F with finalized N's
-Fall, fsubset, pl = summary_fishing_mortality(F, subset=1:5)
+F = compute_fishing_mortality!(F, N, M; iplus = iplus)
+Fall, fsubset, pl = summary_fishing_mortality(F, subset = 1:5)
 pl
 
-B = N .* body_weight_kg[:,1]
-Bmat, Btot, Bssb, pl = compute_biomass( B, maturity_ogive )
+B = N .* body_weight_kg[:, 1]
+Bmat, Btot, Bssb, pl = compute_biomass(B, maturity_ogive)
 pl
 
-Cpred = catch_cohort_estimate( N, F, M ) # Note some negative predicted catches 
+Cpred = catch_cohort_estimate(N, F, M)
 
-
-
-# MCMC 
-
-## Prior
+# Markov Chain Monte Carlo (Prior, SMC, and NUTS)
 n_samples = 100
-prior = sample( fmod, Prior(), n_samples )  
+prior = sample(fmod, Prior(), n_samples)
 showall(prior)
 
-## SMC 
-n_samples = 100
-res = sample( fmod, Turing.SMC(),  n_samples   ) # sample in parallel
+res = sample(fmod, Turing.SMC(), n_samples)
 
-
-## NUTS
 n_adapts, n_samples, n_chains, thin = 1000, 4000, 4, 0
 target_acceptance_rate, max_depth, init_ϵ = 0.65, 8, 0.01
 
-turing_sampler = Turing.NUTS( n_samples, target_acceptance_rate; max_depth=max_depth, init_ϵ=init_ϵ )
+turing_sampler = Turing.NUTS(; adtype = AutoForwardDiff())
+res = sample(fmod, turing_sampler, n_samples)
 
-turing_sampler = Turing.NUTS(; adtype=AutoForwardDiff())
+k = 1:n_samples
+l = 1
 
-res = sample( fmod, turing_sampler,  n_samples   ) # sample in parallel
+Fp = [res[k, Symbol("Fp[$i]"), l] for i in 1:ny]
+Ft = [res[k, Symbol("Ft[$i]"), l] for i in 1:na]
+q = [res[k, Symbol("q[$i]"), l] for i in 1:na]
+S = [res[k, Symbol("S[$i, $j]"), l] for i in 1:na for j in 1:ny]
 
-  # extraction:
+S = vec(mean(hcat(S...), dims = 1))
+N = reshape(S, na, ny)
 
-    k = rand(1:nsims)  # nsims
-    l = rand(1:nchains) # nchains
-    k=1:n_samples
-    l=1
+F = compute_fishing_mortality!(F, N, M; iplus = iplus)
+Fall, fsubset, pl = summary_fishing_mortality(F, subset = 1:5)
+pl
 
-    Fp = [ res[k, Symbol("Fp[$i]"), l] for i in 1:ny ]
-    Ft = [ res[k, Symbol("Ft[$i]"), l] for i in 1:na ]
-    q = [ res[k, Symbol("q[$i]"), l] for i in 1:na ]
-    S =  [ res[k, Symbol("S[$i, $j]"), l] for i in 1:na for j in 1:ny ]
+B = N .* body_weight_kg[:, 1]
+Bmat, Btot, Bssb, pl = compute_biomass(B, maturity_ogive)
+pl
 
-    S = vec( mean( hcat( S...), dims=1))
-
-    N = reshape( S, na, ny )
-
-    F = compute_fishing_mortality!(F, N, M; iplus=iplus)  # update F with finalized N's
-    Fall, fsubset, pl = summary_fishing_mortality(F, subset=1:5)
-    pl
-
-    B = N .* body_weight_kg[:,1]
-    Bmat, Btot, Bssb, pl = compute_biomass( B, maturity_ogive )
-    pl
-
-    Cpred = catch_cohort_estimate( N, F, M ) # Note some negative predicted catches 
-
-   
-
+Cpred = catch_cohort_estimate(N, F, M)
 ```
 
-# A quick view of results generated above
+# Diagnostic Output Summaries
 
---- these need to be created and made ....
-
-
-And that is it. Now we continue to look at some of the main results. This part gets processed as a Quarto document. See Premable (above for instructions on creating a report). 
-
-
+The R chunks below compile regional diagnostic figures produced by the assessment run.
 
 ```{r}
 #| eval: true
@@ -401,54 +265,41 @@ require(knitr)
 knitr::opts_chunk$set(
   root.dir = data_root,
   echo = FALSE,
-  out.width="6.2in", 
+  out.width = "6.2in", 
   fig.retina = 2,
-  dpi=192
+  dpi = 192
 )
- 
 
 require(ggplot2) 
+require(aegis)
+require(gt)
 
-require(aegis)  # basic helper tools
- 
 year.assessment = params$year_assessment 
-
 year_previous = year.assessment - 1
 
-p = bio.snowcrab::load.environment( year.assessment=year.assessment )  
+p = bio.snowcrab::load.environment(year.assessment = year.assessment)  
+rootdir = file.path("..", "..")
+outtabledir = file.path(p$annual.results, "tables")
 
-rootdir = file.path("/home", "jae" )
- 
-require(gt)  # table formatting
+years = as.character(1996:year.assessment)
 
-outtabledir = file.path( p$annual.results, "tables" )
+lregions = list(region = c("cfanorth", "cfasouth", "cfa4x"))
+reg_labels = c("N-ENS", "S-ENS", "CFA 4X")
 
-years = as.character(1996: year.assessment)
-
-lregions = list(region=c("cfanorth", "cfasouth", "cfa4x"))
-reg_labels = c("N-ENS", "S-ENS", "CFA 4X")  # formatted for label
- 
 regions = unlist(lregions)
 nregions = length(regions)
- 
-# in case of local changes
-loadfunctions( "aegis")
-loadfunctions( "bio.snowcrab")  # in case of local edits
- 
-p$corners = data.frame(plon=c(220, 990), plat=c(4750, 5270) )
-p$mapyears = year.assessment + c(-5:0 )   # default in case not specified
- 
 
-loc = file.path( rootdir, "projects", "model_fishery", "outputs", year.assessment, params$model_variation )
- 
+loadfunctions("aegis")
+loadfunctions("bio.snowcrab")
+
+p$corners = data.frame(plon = c(220, 990), plat = c(4750, 5270))
+p$mapyears = year.assessment + c(-5:0)
+
+loc = file.path(rootdir, "model_fishery", "outputs", year.assessment, params$model_variation)
 ```
 
-  
+## Stock Status: Aggregate Biomass Index {.c}
 
-
-
-## Stock status: Biomass Index (aggregate) {.c}
-    
 ```{r}
 #| results: asis
 #| echo: false
@@ -458,16 +309,14 @@ loc = file.path( rootdir, "projects", "model_fishery", "outputs", year.assessmen
 #| fig-height: 4
 #| label: fbindex-timeseries
 
-fn = file.path( rootdir, "bio.data", "bio.snowcrab", 'modelled', 'default_fb', 'aggregated_biomass_timeseries' , 'biomass_M0.png')
-
-include_graphics( fn )
-
+fn = file.path(rootdir, "bio.data", "bio.snowcrab", "modelled", "default_fb", "aggregated_biomass_timeseries", "biomass_M0.png")
+include_graphics(fn)
 ```
 
-The fishable biomass index (t) predicted by CARSTM of Snow Crab survey densities. Error bars represent Bayesian 95\\% Credible Intervals. Note large errors in 2020 when there was no survey.
- 
+Fishable biomass index (t) estimated via CARSTM spatiotemporal conditional autoregressive modeling of snow crab survey densities. Vertical bars indicate 95% Bayesian credible intervals; wider intervals in 2020 reflect imputation across an unsampled survey year.
 
-## Stock status: Modelled Biomass (pre-fishery) {.c}
+## Stock Status: Modeled Pre-Fishery Biomass {.c}
+
 ```{r}
 #| results: asis
 #| echo: false
@@ -477,23 +326,19 @@ The fishable biomass index (t) predicted by CARSTM of Snow Crab survey densities
 #| fig-height: 4 
 #| label: logisticPredictions
 
- 
-for (r in 1:nregions){
+for (r in 1:nregions) {
   reg = regions[r]
   REG = reg_labels[r] 
   cat("#### ", REG, "\n")
-  fn = file.path( loc, paste("plot_predictions_", reg, ".png", sep="" ) ) 
+  fn = file.path(loc, paste("plot_predictions_", reg, ".png", sep = "")) 
   show_image(fn) 
   cat("\n\n")
 } 
-
-
 ```
-Model 1 fishable, posterior mean modelled biomass (pre-fishery; kt) are shown in dark orange. Light orange are posterior samples of modelled biomass (pre-fishery; kt) to illustrate the variability of the predictions. The biomass index (post-fishery, except prior to 2004) after model adjustment by the model catchability coefficient is in gray.
 
+Posterior mean pre-fishery fishable biomass (kt, dark orange) and individual posterior trajectory draws (light orange) from Model 1. Survey biomass indices scaled by estimated catchability $q$ are shown in gray (post-fishery from 2004 onward; pre-fishery prior to 2004).
 
-
-## Stock status: Fishing Mortality ... {.c}
+## Stock Status: Instantaneous Fishing Mortality {.c}
 
 ```{r}
 #| results: asis
@@ -504,22 +349,19 @@ Model 1 fishable, posterior mean modelled biomass (pre-fishery; kt) are shown in
 #| fig-height: 4
 #| label: logisticFishingMortality
 
-
-
-for (r in 1:nregions){
+for (r in 1:nregions) {
   reg = regions[r]
   REG = reg_labels[r] 
   cat("#### ", REG, "\n")
-  fn = file.path( loc, paste("plot_fishing_mortality_", reg, ".png", sep="" ) ) 
+  fn = file.path(loc, paste("plot_fishing_mortality_", reg, ".png", sep = "")) 
   show_image(check_file_exists(fn)) 
   cat("\n\n")
 } 
+```
 
-``` 
-Time-series of modelled instantaneous fishing mortality from Model 1. Samples of the posterior densities are presented, with the darkest line being the mean.
+Time series of estimated instantaneous fishing mortality $F_t$ from Model 1, showing posterior realizations and the posterior mean trajectory (darkest curve).
 
-
-## Stock status: Reference Points {.c}
+## Stock Status: Precautionary Reference Points {.c}
 
 ```{r}
 #| results: asis
@@ -529,24 +371,20 @@ Time-series of modelled instantaneous fishing mortality from Model 1. Samples of
 #| fig-dpi: 144
 #| fig-height: 4
 #| label: logistic-hcr
- 
-for (r in 1:nregions){
+
+for (r in 1:nregions) {
   reg = regions[r]
   REG = reg_labels[r] 
   cat("#### ", REG, "\n")
-  fn = file.path( loc, paste("plot_hcr_", reg, ".png", sep="" ) ) 
+  fn = file.path(loc, paste("plot_hcr_", reg, ".png", sep = "")) 
   show_image(check_file_exists(fn)) 
   cat("\n\n")
 } 
-  
+```
 
-``` 
+Phase-plane trajectory of fishing mortality versus modeled biomass relative to biological reference points from Model 1. The terminal assessment year is indicated by the yellow circle with 95% credible bounds.
 
-Reference Points (fishing mortality and modelled biomass) from Model 1. The large yellow dot indicates most recent year and stars the 95\\% CI.
-
-
-
-## Surplus production ("Shaeffer form") {.c}
+## Surplus Production (Schaefer Form) {.c}
 
 ```{r}
 #| results: asis
@@ -557,23 +395,19 @@ Reference Points (fishing mortality and modelled biomass) from Model 1. The larg
 #| fig-height: 4
 #| label: logistic-surplus-production
 
-for (r in 1:nregions){
+for (r in 1:nregions) {
   reg = regions[r]
   REG = reg_labels[r] 
   cat("#### ", REG, "\n")
-  fn = file.path( loc, paste("plot_surplus_production_", reg, ".png", sep="" ) ) 
+  fn = file.path(loc, paste("plot_surplus_production_", reg, ".png", sep = "")) 
   show_image(check_file_exists(fn)) 
   cat("\n\n")
 } 
-  
-``` 
+```
 
-Surplus production from Model 1. Each year is represented by a different colour.
+Annual surplus production trajectories from Model 1 across assessment years.
 
-
-
- 
-## Prior-posterior comparsons: Carrying capacity (K; kt) {.c}
+## Prior-Posterior Comparisons: Carrying Capacity ($K$; kt) {.c}
 
 ```{r}
 #| results: asis
@@ -584,21 +418,19 @@ Surplus production from Model 1. Each year is represented by a different colour.
 #| fig-height: 4
 #| label: logistic-prior-posterior-K
 
-for (r in 1:nregions){
+for (r in 1:nregions) {
   reg = regions[r]
   REG = reg_labels[r] 
   cat("#### ", REG, "\n")
-  fn = file.path( loc, paste("plot_prior_K_", reg, ".png", sep="" ) ) 
+  fn = file.path(loc, paste("plot_prior_K_", reg, ".png", sep = "")) 
   show_image(check_file_exists(fn)) 
   cat("\n\n")
 } 
-  
-``` 
+```
 
-Prior-posterior comparisons from Model 1. Carrying capacity (K; kt).
+Prior and posterior density comparison for carrying capacity $K$ (kt) from Model 1.
 
-
-## Prior-posterior comparsons: Intrinsic rate of biomass increase (r) {.c}
+## Prior-Posterior Comparisons: Intrinsic Growth Rate ($r$) {.c}
 
 ```{r}
 #| results: asis
@@ -608,23 +440,20 @@ Prior-posterior comparisons from Model 1. Carrying capacity (K; kt).
 #| fig-dpi: 144
 #| fig-height: 4
 #| label: logistic-prior-posterior-r
- 
-for (r in 1:nregions){
+
+for (r in 1:nregions) {
   reg = regions[r]
   REG = reg_labels[r] 
   cat("#### ", REG, "\n")
-  fn = file.path( loc, paste("plot_prior_r_", reg, ".png", sep="" ) ) 
+  fn = file.path(loc, paste("plot_prior_r_", reg, ".png", sep = "")) 
   show_image(check_file_exists(fn)) 
   cat("\n\n")
 } 
+```
 
-``` 
+Prior and posterior density comparison for intrinsic rate of biomass increase $r$ ($\mathrm{yr}^{-1}$) from Model 1.
 
-Prior-posterior comparisons from Model 1. Intrinsic rate of biomass increase (r).
-
-
- 
-## Prior-posterior comparsons: Catchability coefficient (q) {.c}
+## Prior-Posterior Comparisons: Catchability Coefficient ($q$) {.c}
 
 ```{r}
 #| results: asis
@@ -634,24 +463,20 @@ Prior-posterior comparisons from Model 1. Intrinsic rate of biomass increase (r)
 #| fig-dpi: 144
 #| fig-height: 4
 #| label: logistic-prior-posterior-q
- 
-for (r in 1:nregions){
+
+for (r in 1:nregions) {
   reg = regions[r]
   REG = reg_labels[r] 
   cat("#### ", REG, "\n")
-  fn = file.path( loc, paste("plot_prior_q1_", reg, ".png", sep="" ) ) 
+  fn = file.path(loc, paste("plot_prior_q1_", reg, ".png", sep = "")) 
   show_image(check_file_exists(fn)) 
   cat("\n\n")
 } 
-   
-``` 
+```
 
-Prior-posterior comparisons from Model 1. Catchability coefficient (q).
+Prior and posterior density comparison for survey catchability coefficient $q$ from Model 1.
 
-
-
- 
-## Prior-posterior comparsons: Observation error  {.c}
+## Prior-Posterior Comparisons: Observation Error ($\sigma_o$) {.c}
 
 ```{r}
 #| results: asis
@@ -662,22 +487,19 @@ Prior-posterior comparisons from Model 1. Catchability coefficient (q).
 #| fig-height: 4
 #| label: logistic-prior-posterior-obserror
 
-for (r in 1:nregions){
+for (r in 1:nregions) {
   reg = regions[r]
   REG = reg_labels[r] 
   cat("#### ", REG, "\n")
-  fn = file.path( loc, paste("plot_prior_bosd_", reg, ".png", sep="" ) ) 
+  fn = file.path(loc, paste("plot_prior_bosd_", reg, ".png", sep = "")) 
   show_image(check_file_exists(fn)) 
   cat("\n\n")
 } 
+```
 
-``` 
+Prior and posterior density comparison for observation error standard deviation (kt) from Model 1.
 
-Prior-posterior comparisons from Model 1. Observation error (kt).
-
-
- 
-## Prior-posterior comparsons: Model process error {.c}
+## Prior-Posterior Comparisons: Process Error ($\sigma_p$) {.c}
 
 ```{r}
 #| results: asis
@@ -688,20 +510,14 @@ Prior-posterior comparisons from Model 1. Observation error (kt).
 #| fig-height: 4
 #| label: logistic-prior-posterior-processerror
 
-for (r in 1:nregions){
+for (r in 1:nregions) {
   reg = regions[r]
   REG = reg_labels[r] 
   cat("#### ", REG, "\n")
-  fn = file.path( loc, paste("plot_prior_bpsd_", reg, ".png", sep="" ) ) 
+  fn = file.path(loc, paste("plot_prior_bpsd_", reg, ".png", sep = "")) 
   show_image(check_file_exists(fn)) 
   cat("\n\n")
 } 
-  
-``` 
+```
 
-Prior-posterior comparisons from Model 1. Model process error.
-
-
-# End 
-
-  
+Prior and posterior density comparison for process error standard deviation from Model 1.

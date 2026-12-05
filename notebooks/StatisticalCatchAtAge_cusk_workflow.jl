@@ -24,83 +24,59 @@ This notebook demonstrates the complete stock assessment workflow for the
 **Scotian Shelf Cusk (*Brosme brosme*, 4VWX5Z)** benchmark assessment using the modular
 Julia `TethysPop` package.
 
-### Assessment Characteristics & Analytical Assumptions
-1. **Long-lived Demersal Gadoid Dynamics**:
-   Model tracks cohorts across ages 1 to 30+ over 1970–2010 ($ny = 41$ years) under exponential cohort decay:
-   $$N_{t+1, a+1} = N_{t,a} \exp\left(-(M_a + F_{t,a})\right)$$
-   Plus-group abundance ($A = 30+$) accumulates surviving older fish:
-   $$N_{t+1, A} = N_{t, A-1} e^{-(M_{A-1} + F_{t, A-1})} + N_{t, A} e^{-(M_A + F_{t, A})}$$
-2. **Multi-Fleet Removals & Continuous Baranov Fishing**:
-   Instantaneous fishing mortality is separable across gears: $F_{t,a} = \sum_g s_{g,a} F_{t,g}$. Catches are integrated via Baranov:
-   $$C_{t,g,a} = \frac{s_{g,a} F_{t,g}}{Z_{t,a}} \left(1 - e^{-Z_{t,a}}\right) N_{t,a}$$
-3. **Time-Varying Survey Catchability ($q_t$)**:
-   To capture shifting research vessel and commercial fleet catch efficiencies over 4 decades, survey catchability follows a geometric random walk prior ($\text{q\_prior} = 2$):
-   $$\log(q_{t+1, s}) = \log(q_{t, s}) + \eta_{t, s}, \quad \eta_{t,s} \sim \mathcal{N}(0, \sigma_{q,s}^2)$$
-4. **Multi-Index Relative Abundance**:
-   Calibrated simultaneously to 3 independent abundance series:
-   - Commercial CPUE index (1986–2007)
-   - Halibut Industry Longline Survey index (1998–2007)
-   - DFO Summer Research Vessel (RV) Survey index (1970–2010)
-5. **Equilibrium MSY Reference Points**:
-   $B_0$, $B_{\text{MSY}}$, $F_{\text{MSY}}$, and $U_{\text{MSY}}$ are solved via exact Newton-Raphson root finding on the yield-per-recruit and spawner-recruit relationship.
+### Assessment Characteristics and Analytical Assumptions
+- **Long-lived Demersal Gadoid Dynamics**:
+  Tracks cohorts across ages 1 to 30+ over 1970–2010 ($ny = 41$ years) under exponential cohort decay:
+  $$N_{t+1, a+1} = N_{t,a} \exp\left(-(M_a + F_{t,a})\right)$$
+  Plus-group abundance ($A = 30+$) accumulates surviving older fish:
+  $$N_{t+1, A} = N_{t, A-1} e^{-(M_{A-1} + F_{t, A-1})} + N_{t, A} e^{-(M_A + F_{t, A})}$$
+- **Multi-Fleet Removals and Continuous Baranov Fishing**:
+  Instantaneous fishing mortality is separable across gears: $F_{t,a} = \sum_g s_{g,a} F_{t,g}$. Catches are integrated via the Baranov catch equation:
+  $$C_{t,g,a} = \frac{s_{g,a} F_{t,g}}{Z_{t,a}} \left(1 - e^{-Z_{t,a}}\right) N_{t,a}$$
+- **Time-Varying Survey Catchability ($q_t$)**:
+  Survey catchability follows a geometric random walk prior ($\text{q\_prior} = 2$):
+  $$\log(q_{t+1, s}) = \log(q_{t, s}) + \eta_{t, s}, \quad \eta_{t,s} \sim \mathcal{N}(0, \sigma_{q,s}^2)$$
+- **Multi-Index Relative Abundance**:
+  Calibrated jointly to 3 independent abundance series:
+  - Commercial CPUE index (1986–2007)
+  - Halibut Industry Longline Survey index (1998–2007)
+  - DFO Summer Research Vessel (RV) Survey index (1970–2010)
+- **Equilibrium MSY Reference Points**:
+  $B_0$, $B_{\text{MSY}}$, $F_{\text{MSY}}$, and $U_{\text{MSY}}$ are solved via Newton-Raphson root finding on the yield-per-recruit and spawner-recruit equilibrium system.
 
 ### Key References
 - Davies, T.D., & Jonsen, I.D. (2011). Identifying cryptic population structure and evaluating recovery potential for Cusk (*Brosme brosme*). *DFO Can. Sci. Advis. Sec. Res. Doc.* 2011/049.
 - Fournier, D.A., Hampton, J., & Sibert, J.R. (1998). MULTIFAN-CL: a length-based, age-structured model for fisheries stock assessment. *Can. J. Fish. Aquat. Sci.*, 55(9): 2105–2116.
 - Methot, R.D., & Wetzel, C.R. (2013). Stock synthesis: a biological and statistical framework for fish stock assessment and fishery management. *Fish. Res.*, 142: 86–99.
 
-## Method, assumptions, strengths, weaknesses
-
-**Method.** The same Stock Synthesis-style statistical catch-at-age engine used for
-silver hake, configured for cusk from `data/cusk/` (`data.dat`, `control.ctl`,
-`parameters.par`). Ages are 1 to 30 over 1970–2010 (`sage = 1`, `nage = 30`,
-`ny = 41`), with multi-gear catches assumed to fish a common age structure.
-
-**Model structure**
-- Numbers at age evolve as `N[t+1, a+1] = N[t, a] * exp(-Z[t, a])` with a plus group.
-- Fishing mortality by gear is `F[t, g]` with selectivity `s[g, a]`, so
-  `Z[t, a] = M + sum_g s[g, a] * F[t, g]`.
-- Maturity is a logistic function of age with declared age `ah` of 50% maturity
-  and slope parameter `gh`, as set in `data/cusk/config.toml`.
-- The objective combines catch, survey index and age composition terms and is
-  minimised by `Optim` L-BFGS on the phased schedule.
+### Assumptions, Strengths, and Weaknesses
 
 **Assumptions**
-- Catch is fully reported; the declared `catch_type` governs whether the likelihood is on
-  catch in biomass or in numbers.
-- Natural mortality is an input, not fitted, unless the `M` random walk is active.
-- Survey indices are lognormally distributed about model-predicted abundance.
+- Catch is fully reported; `catch_type` determines whether the likelihood applies to catch in biomass or numbers.
+- Natural mortality is an input unless the $M$ random walk is activated.
+- Survey indices are lognormally distributed about model-predicted vulnerable abundance.
 - Age-composition observations are multinomial with adequate effective sample sizes.
-- The gear allocation declared in the control file partitions the total allowable catch.
-- Maturity is a smooth Logistic function of age with declared age `ah` of 50% maturity
-  and slope parameter `gh`, rather than a step function.
+- Gear allocations in `data/cusk/config.toml` partition total allowable catch.
+- Maturity is a logistic function of age with inflection $a_h$ and scale $g_h$.
 
 **Strengths**
-- 30 age classes resolve cusk's slow somatic growth and long depletion, so a
-  multi-decade recovery horizon can be modelled.
-- Phased estimation handles the many parameters implied by a long age structure.
-- The gear-specific selectivity parameterisation distinguishes directed fisheries
-  from bycatch fisheries that take the same age classes.
+- Thirty age classes resolve slow somatic growth and multi-decade depletion and recovery trajectories.
+- Phased estimation stabilises optimization across high-dimensional parameter vectors.
+- Gear-specific selectivity distinguishes directed and bycatch removals acting on overlapping age classes.
 
 **Weaknesses**
-- Long-lived species react slowly, so terminal-year estimates rest heavily on the
-  recruitment assumptions; recovery signals only appear decades later.
-- A wide age range magnifies sensitivity to the assumed natural mortality.
-- With many parameters and limited survey effort, the oldest ages are usually
-  weakly identified.
-- A 30-plus group collapses all older individuals, which can understate the oldest
-  age classes when they are strongly depleted.
+- Terminal-year estimates for long-lived stocks depend strongly on recruitment assumptions.
+- A wide age range increases sensitivity to assumed natural mortality $M$.
+- Oldest age classes are weakly identified when survey effort is limited; a 30+ plus group aggregates all older cohorts.
 
-**Estimation.** As with silver hake, the same model can be estimated with MAP
-(`fit_map`), NUTS (`sample_posterior`) or variational inference (`fit_vi`) through
-`TethysPop.InferenceBridge`.
+**Estimation.** The same model can be estimated with MAP (`fit_map`), NUTS (`sample_posterior`), or variational inference (`fit_vi`) through `TethysPop.InferenceBridge`.
 """
 
 # ╔═╡ 10000001-0000-0000-0000-000000000003
 md"""
-## 1. Data Ingestion & Model Construction
+## Data Ingestion and Model Construction
 
-Load the raw assessment files (`data.dat`, `control.ctl`, `parameters.par`) from `data/cusk/`.
+Load the modular assessment files (`config.toml`, CSV series, and `parameters.toml`) from `data/cusk/`.
 """
 
 # ╔═╡ 10000001-0000-0000-0000-000000000004
@@ -127,7 +103,7 @@ end
 
 # ╔═╡ 10000001-0000-0000-0000-000000000005
 md"""
-## 2. Biological Schedules & Life History
+## Biological Schedules and Life History
 
 Examine the age schedules: length $l_a = L_\infty (1 - e^{-k(a - t_0)})$, mean weight
 $w_a = a l_a^b$, and logistic maturity $m_a = \text{plogis}(a, a_h, g_h)$ with $a_h = 8.0$ and $g_h = 0.2$.
@@ -152,7 +128,7 @@ end
 
 # ╔═╡ 10000001-0000-0000-0000-000000000007
 md"""
-## 3. Parameter Layout & Assessment Solution Vector
+## Parameter Layout and Assessment Solution Vector
 
 Load the converged maximum likelihood estimates from `parameters.toml` and unpack the parameter vector
 into the leading parameters $\theta$, gear selectivities, annual fishing mortalities $F_t$, and recruitment deviations.
@@ -180,10 +156,10 @@ end
 
 # ╔═╡ 10000001-0000-0000-0000-000000000009
 md"""
-## 4. Equilibrium Reference Points & Benchmark Comparison
+## Equilibrium Reference Points and Benchmark Comparison
 
 Compute the reference points ($B_0$, $B_{\text{MSY}}$, $\text{MSY}$, $F_{\text{MSY}}$, $U_{\text{MSY}}$)
-using the Baranov equilibrium solver and verify exact agreement with `Cusk.rep`.
+using the Baranov equilibrium solver and verify agreement against the reference benchmarks in `parameters.toml`.
 """
 
 # ╔═╡ 10000001-0000-0000-0000-000000000010
@@ -232,7 +208,7 @@ end
 
 # ╔═╡ 10000001-0000-0000-0000-000000000011
 md"""
-## 5. Population Trajectory & Time-Series Reconstruction
+## Population Trajectory and Time-Series Reconstruction
 
 Reconstruct the annual numbers-at-age, spawning stock biomass ($B_t$), recruitment ($R_t$),
 commercial fishing mortality ($F_t$), and harvest rate ($U_t$).
@@ -263,7 +239,7 @@ end
 
 # ╔═╡ 10000001-0000-0000-0000-000000000013
 md"""
-## 6. Survey Index Fits & Dynamic Catchability ($q_t$)
+## Survey Index Fits and Dynamic Catchability ($q_t$)
 
 Inspect the survey fits under the random-walk catchability formulation ($q_{\text{prior}} = 2$).
 """
@@ -298,7 +274,7 @@ end
 
 # ╔═╡ 10000001-0000-0000-0000-000000000015
 md"""
-## 7. High-Performance Storage Export (Parquet & Zarr)
+## Storage Export (Parquet and Zarr)
 
 Export annual trajectories and multi-dimensional population arrays directly into
 Apache Parquet and chunked Zarr array storage formats.
@@ -316,8 +292,8 @@ run_model = false
 
 # ╔═╡ 10000001-0000-0000-0000-000000000016
 begin
-    pq_cusk = joinpath(cusk_dir, "trajectories.parquet")
-    zarr_cusk = joinpath(cusk_dir, "state.zarr")
+    pq_cusk = resolve_output_path(joinpath("cusk", "trajectories.parquet"))
+    zarr_cusk = resolve_output_path(joinpath("cusk", "state.zarr"))
     
     if run_model
         @info "Manual run requested. Overwriting store files..."

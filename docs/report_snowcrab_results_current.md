@@ -2,7 +2,7 @@
 title: "Snow crab dynamical model results"
 author: "Jae S. Choi"
 toc: true
-number-sections: true
+number-sections: false
 highlight-style: pygments
 editor:
   render-on-save: true
@@ -16,99 +16,80 @@ format:
   docx: default 
 ---
 
-<!-- This is a Quarto document -->
-
 <!--
-
-  quarto render snowcrab_results_current.qmd --to html # --to docx --to pdf 
-  
+  quarto render report_snowcrab_results_current.md --to html
 -->
 
+## Assessment Year: 2023
 
-## Assessment year: 2023
-
-This is a convenience wrapper to links/views of figures in one spot.
-
----
-
-## Stage and sex structured model
-
-### NENS (North Eastern Nova Scotia)
-
-- [predictions annual slice](outputs/2023/size_structured_dde_normalized/plot_predictions_cfanorth.pdf)
-- [predictions trace](outputs/2023/size_structured_dde_normalized/plot_predictions_trace_cfanorth.pdf)
-- [predictions-- all](outputs/2023/size_structured_dde_normalized/plot_predictions_everything_cfanorth.pdf)
-- [fishery footprint](outputs/2023/size_structured_dde_normalized/plot_footprint_cfanorth.pdf)
-- [harvest control rules with fishery footprint](outputs/2023/size_structured_dde_normalized/plot_hcr_footprint_cfanorth.pdf)
-
-- [harvest control rules](outputs/2023/size_structured_dde_normalized/plot_hcr_cfanorth.pdf)
-- [fishing mortality](outputs/2023/size_structured_dde_normalized/plot_fishing_mortality_cfanorth.pdf)
-
-- [projections at status quo TAC -- abundance](outputs/2023/size_structured_dde_normalized/plot_trace_projections_cfanorth__1.0__.pdf)
-- [projections at status quo TAC -- footprint](outputs/2023/size_structured_dde_normalized/plot_trace_footprint_projections_cfanorth__1.0__.pdf)
-
+Consolidated index of diagnostic figures for the stage-structured delay differential model and the discrete logistic surplus production model across Scotian Shelf snow crab management areas.
 
 ---
 
-### SENS (South Eastern Nova Scotia)
+## Stage- and Sex-Structured Delay Differential Model
 
-- [predictions annual slice](outputs/2023/size_structured_dde_normalized/plot_predictions_cfasouth.pdf)
-- [predictions trace](outputs/2023/size_structured_dde_normalized/plot_predictions_trace_cfasouth.pdf)
-- [predictions -- all](outputs/2023/size_structured_dde_normalized/plot_predictions_everything_cfasouth.pdf)
-- [fishery footprint](outputs/2023/size_structured_dde_normalized/plot_footprint_cfasouth.pdf)
-- [harvest control rules with fishery footprint](outputs/2023/size_structured_dde_normalized/plot_hcr_footprint_cfasouth.pdf)
+### N-ENS (North-Eastern Nova Scotia)
 
-- [harvest control rules](outputs/2023/size_structured_dde_normalized/plot_hcr_cfasouth.pdf)
-- [fishing mortality](outputs/2023/size_structured_dde_normalized/plot_fishing_mortality_cfasouth.pdf)
+- [Annual biomass predictions](outputs/2023/size_structured_dde_normalized/plot_predictions_cfanorth.pdf)
+- [Continuous intra-annual trajectory trace](outputs/2023/size_structured_dde_normalized/plot_predictions_trace_cfanorth.pdf)
+- [Fished and unfished trajectory comparison](outputs/2023/size_structured_dde_normalized/plot_predictions_everything_cfanorth.pdf)
+- [Fishery depletion footprint](outputs/2023/size_structured_dde_normalized/plot_footprint_cfanorth.pdf)
+- [Harvest control rule phase plane (fishery footprint)](outputs/2023/size_structured_dde_normalized/plot_hcr_footprint_cfanorth.pdf)
+- [Harvest control rule phase plane (fishing mortality)](outputs/2023/size_structured_dde_normalized/plot_hcr_cfanorth.pdf)
+- [Instantaneous fishing mortality](outputs/2023/size_structured_dde_normalized/plot_fishing_mortality_cfanorth.pdf)
+- [Forward projections at status-quo TAC — abundance](outputs/2023/size_structured_dde_normalized/plot_trace_projections_cfanorth__1.0__.pdf)
+- [Forward projections at status-quo TAC — fishery footprint](outputs/2023/size_structured_dde_normalized/plot_trace_footprint_projections_cfanorth__1.0__.pdf)
 
-- [projections at status quo TAC -- abundance](outputs/2023/size_structured_dde_normalized/plot_trace_projections_cfasouth__1.0__.pdf)
-- [projections at status quo TAC -- footprint](outputs/2023/size_structured_dde_normalized/plot_trace_footprint_projections_cfasouth__1.0__.pdf)
+---
+
+### S-ENS (South-Eastern Nova Scotia)
+
+- [Annual biomass predictions](outputs/2023/size_structured_dde_normalized/plot_predictions_cfasouth.pdf)
+- [Continuous intra-annual trajectory trace](outputs/2023/size_structured_dde_normalized/plot_predictions_trace_cfasouth.pdf)
+- [Fished and unfished trajectory comparison](outputs/2023/size_structured_dde_normalized/plot_predictions_everything_cfasouth.pdf)
+- [Fishery depletion footprint](outputs/2023/size_structured_dde_normalized/plot_footprint_cfasouth.pdf)
+- [Harvest control rule phase plane (fishery footprint)](outputs/2023/size_structured_dde_normalized/plot_hcr_footprint_cfasouth.pdf)
+- [Harvest control rule phase plane (fishing mortality)](outputs/2023/size_structured_dde_normalized/plot_hcr_cfasouth.pdf)
+- [Instantaneous fishing mortality](outputs/2023/size_structured_dde_normalized/plot_fishing_mortality_cfasouth.pdf)
+- [Forward projections at status-quo TAC — abundance](outputs/2023/size_structured_dde_normalized/plot_trace_projections_cfasouth__1.0__.pdf)
+- [Forward projections at status-quo TAC — fishery footprint](outputs/2023/size_structured_dde_normalized/plot_trace_footprint_projections_cfasouth__1.0__.pdf)
 
 ---
 
 ### CFA 4X (Crab Fishing Area 4X)
 
-- [predictions annual slice](outputs/2023/size_structured_dde_normalized/plot_predictions_cfa4x.pdf)
-- [predictions trace](outputs/2023/size_structured_dde_normalized/plot_predictions_trace_cfa4x.pdf)
-- [predictions -- all](outputs/2023/size_structured_dde_normalized/plot_predictions_everything_cfa4x.pdf)
-- [fishery footprint](outputs/2023/size_structured_dde_normalized/plot_footprint_cfa4x.pdf)
-- [harvest control rules with fishery footprint](outputs/2023/size_structured_dde_normalized/plot_hcr_footprint_cfa4x.pdf)
-
-- [harvest control rules](outputs/2023/size_structured_dde_normalized/plot_hcr_cfa4x.pdf)
-- [fishing mortality](outputs/2023/size_structured_dde_normalized/plot_fishing_mortality_cfa4x.pdf)
-
-- [projections at status quo TAC -- abundance](outputs/2023/size_structured_dde_normalized/plot_trace_projections_cfa4x__1.0__.pdf)
-- [projections at status quo TAC -- footprint](outputs/2023/size_structured_dde_normalized/plot_trace_footprint_projections_cfa4x__1.0__.pdf)
-
-
+- [Annual biomass predictions](outputs/2023/size_structured_dde_normalized/plot_predictions_cfa4x.pdf)
+- [Continuous intra-annual trajectory trace](outputs/2023/size_structured_dde_normalized/plot_predictions_trace_cfa4x.pdf)
+- [Fished and unfished trajectory comparison](outputs/2023/size_structured_dde_normalized/plot_predictions_everything_cfa4x.pdf)
+- [Fishery depletion footprint](outputs/2023/size_structured_dde_normalized/plot_footprint_cfa4x.pdf)
+- [Harvest control rule phase plane (fishery footprint)](outputs/2023/size_structured_dde_normalized/plot_hcr_footprint_cfa4x.pdf)
+- [Harvest control rule phase plane (fishing mortality)](outputs/2023/size_structured_dde_normalized/plot_hcr_cfa4x.pdf)
+- [Instantaneous fishing mortality](outputs/2023/size_structured_dde_normalized/plot_fishing_mortality_cfa4x.pdf)
+- [Forward projections at status-quo TAC — abundance](outputs/2023/size_structured_dde_normalized/plot_trace_projections_cfa4x__1.0__.pdf)
+- [Forward projections at status-quo TAC — fishery footprint](outputs/2023/size_structured_dde_normalized/plot_trace_footprint_projections_cfa4x__1.0__.pdf)
 
 ---
 
-~
+## Discrete Logistic Surplus Production Model
+
+### N-ENS (North-Eastern Nova Scotia)
+
+- [Biomass predictions](outputs/2023/logistic_discrete_historical/plot_predictions_cfanorth.pdf)
+- [Harvest control rule phase plane](outputs/2023/logistic_discrete_historical/plot_hcr_cfanorth.pdf)
+- [Instantaneous fishing mortality](outputs/2023/logistic_discrete_historical/plot_fishing_mortality_cfanorth.pdf)
 
 ---
 
-## Logistic discrete model
+### S-ENS (South-Eastern Nova Scotia)
 
-### NENS (North Eastern Nova Scotia) 
+- [Biomass predictions](outputs/2023/logistic_discrete_historical/plot_predictions_cfasouth.pdf)
+- [Harvest control rule phase plane](outputs/2023/logistic_discrete_historical/plot_hcr_cfasouth.pdf)
+- [Instantaneous fishing mortality](outputs/2023/logistic_discrete_historical/plot_fishing_mortality_cfasouth.pdf)
 
-- [predictions](outputs/2023/logistic_discrete_historical/plot_predictions_cfanorth.pdf)
-- [harvest control rules](outputs/2023/logistic_discrete_historical/plot_hcr_cfanorth.pdf)
-- [fishing mortality](outputs/2023/logistic_discrete_historical/plot_fishing_mortality_cfa4x.pdf)
- 
----
-
-### SENS (South Eastern Nova Scotia)
-
-- [predictions](outputs/2023/logistic_discrete_historical/plot_predictions_cfasouth.pdf)
-- [harvest control rules](outputs/2023/logistic_discrete_historical/plot_hcr_cfasouth.pdf)
-- [fishing mortality](outputs/2023/logistic_discrete_historical/plot_fishing_mortality_cfasouth.pdf)
- 
 ---
 
 ### CFA 4X (Crab Fishing Area 4X)
 
-- [predictions](outputs/2023/logistic_discrete_historical/plot_predictions_cfa4x.pdf)
-- [harvest control rules](outputs/2023/logistic_discrete_historical/plot_hcr_cfa4x.pdf)
-- [fishing mortality](outputs/2023/logistic_discrete_historical/plot_fishing_mortality_cfa4x.pdf)
-
+- [Biomass predictions](outputs/2023/logistic_discrete_historical/plot_predictions_cfa4x.pdf)
+- [Harvest control rule phase plane](outputs/2023/logistic_discrete_historical/plot_hcr_cfa4x.pdf)
+- [Instantaneous fishing mortality](outputs/2023/logistic_discrete_historical/plot_fishing_mortality_cfa4x.pdf)

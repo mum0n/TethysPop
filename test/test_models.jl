@@ -90,6 +90,38 @@ using Random
     @test haskey(sample_scaa, :m_nat)
     @test sample_scaa[:h] > 0.0
 
+    # Relative output paths resolve inside the package lakehouse namespace;
+    # traversal paths are rejected and absolute paths remain explicit overrides.
+    original_lakehouse = get(ENV, "TETHYS_LAKEHOUSE", nothing)
+    mktempdir() do lakehouse
+        ENV["TETHYS_LAKEHOUSE"] = lakehouse
+        try
+            expected = joinpath(lakehouse, "TethysPop", "cusk", "trajectories.parquet")
+            @test resolve_output_path(joinpath("cusk", "trajectories.parquet")) == expected
+            @test_throws ArgumentError resolve_output_path("../outside.parquet")
+            @test_throws ArgumentError resolve_output_path(".")
+            @test resolve_output_path(expected) == expected
+
+            report_path = joinpath("cusk", "assessment.rep")
+            parquet_path = joinpath("cusk", "trajectories")
+            zarr_path = joinpath("cusk", "state")
+            @test write_report(report_path, model_cusk, x_sol_cusk) ==
+                  joinpath(lakehouse, "TethysPop", "cusk", "assessment.rep")
+            @test write_parquet(parquet_path, model_cusk, x_sol_cusk) ==
+                  joinpath(lakehouse, "TethysPop", "cusk", "trajectories.parquet")
+            @test isfile(joinpath(lakehouse, "TethysPop", "cusk", "trajectories.parquet"))
+            @test write_zarr(zarr_path, model_cusk, x_sol_cusk) ==
+                  joinpath(lakehouse, "TethysPop", "cusk", "state.zarr")
+            @test isdir(joinpath(lakehouse, "TethysPop", "cusk", "state.zarr"))
+        finally
+            if isnothing(original_lakehouse)
+                delete!(ENV, "TETHYS_LAKEHOUSE")
+            else
+                ENV["TETHYS_LAKEHOUSE"] = original_lakehouse
+            end
+        end
+    end
+
     # Storage Export (Parquet & Zarr)
     mktempdir() do tmpdir
         pq_file = joinpath(tmpdir, "trajectories.parquet")

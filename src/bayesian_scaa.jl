@@ -78,51 +78,39 @@ Bayesian state-space formulation of the statistical catch-at-age forward model:
              Uniform(tc[7, 2], tc[7, 3])
 
     theta = [log_ro, h, m_nat, log_rbar, log_rinit, rho, varphi]
+    T = promote_type(eltype(theta), Float64)
 
-    # Selectivity parameters
+    # Selectivity parameters (AD-safe via filldist)
     n_sel = length(L.sel_par)
-    sel_pars = Vector{Matrix{Float64}}(undef, n_sel)
+    sel_pars = Vector{Matrix{T}}(undef, n_sel)
     for k in 1:n_sel
         b = L.sel_par[k]
         r, c = b.dims
         if c == 0
-            sel_pars[k] = zeros(Float64, r, c)
+            sel_pars[k] = zeros(T, r, c)
         else
-            p_mat = zeros(Float64, r, c)
-            for j in 1:c
-                for i in 1:r
-                    p_mat[i, j] ~ Normal(0.0, 2.0)
-                end
-            end
-            sel_pars[k] = p_mat
+            sel_pars[k] ~ filldist(Normal(0.0, 2.0), r, c)
         end
     end
 
     # Fishing mortality parameters
     n_ft = length(L.log_ft_pars.range)
-    log_ft = Vector{Float64}(undef, n_ft)
-    for i in 1:n_ft
-        log_ft[i] ~ Normal(log(model.control.misc.fbar), prior_ft_sd)
-    end
+    log_ft ~ filldist(Normal(log(model.control.misc.fbar), prior_ft_sd), n_ft)
 
     # Recruitment deviations
     n_init_rdev = length(L.init_log_rec_devs.range)
-    init_rdevs = Vector{Float64}(undef, n_init_rdev)
-    for i in 1:n_init_rdev
-        init_rdevs[i] ~ Normal(0.0, prior_rec_sd)
-    end
+    init_rdevs ~ filldist(Normal(0.0, prior_rec_sd), n_init_rdev)
 
     n_rdev = length(L.log_rec_devs.range)
-    rdevs = Vector{Float64}(undef, n_rdev)
-    for i in 1:n_rdev
-        rdevs[i] ~ Normal(0.0, prior_rec_sd)
-    end
+    rdevs ~ filldist(Normal(0.0, prior_rec_sd), n_rdev)
 
     # Natural mortality random walk nodes
     n_mnod = length(L.log_m_nodes.range)
-    m_nodes = Vector{Float64}(undef, n_mnod)
-    for i in 1:n_mnod
-        m_nodes[i] ~ Normal(0.0, 0.5)
+    m_nodes = if n_mnod > 0
+        m_nodes_draw ~ filldist(Normal(0.0, 0.5), n_mnod)
+        m_nodes_draw
+    else
+        zeros(T, 0)
     end
 
     # Assemble full parameter vector x via assemble_x
@@ -151,7 +139,7 @@ Bayesian state-space formulation of the statistical catch-at-age forward model:
     ng = ngear(model)
     misc = model.control.misc
 
-    # Catch likelihood (lognormal / normal on log catch)
+    # Catch likelihood (normal on log catch via @addlogprob!)
     sig_c = misc.sig_c_last
     for k in 1:ng
         for t in 1:model.ny
@@ -159,21 +147,21 @@ Bayesian state-space formulation of the statistical catch-at-age forward model:
             if obs_c > 0.0
                 obs_log_c = log(obs_c)
                 pred_log_c = log(max(1e-4, fish.ct[k, t]))
-                obs_log_c ~ Normal(pred_log_c, sig_c)
+                @addlogprob!(logpdf(Normal(pred_log_c, sig_c), obs_log_c))
             end
         end
     end
 
     # Survey abundance index likelihood
     for (k, s) in enumerate(model.data.surveys)
-        sig_k = (lead.rho / lead.varphi) ./ s.weight[model.survey_rows[k]]
         rows = model.survey_rows[k]
-        for (idx, t) in enumerate(rows)
-            obs_it = s.index[idx]
+        sig_k = (lead.rho / lead.varphi) ./ s.weight[rows]
+        for (idx, r) in enumerate(rows)
+            obs_it = s.index[r]
             if obs_it > 0.0
                 obs_log_i = log(obs_it)
                 pred_log_i = log(max(1e-4, surv.pit[k][idx]))
-                obs_log_i ~ Normal(pred_log_i, sig_k[idx])
+                @addlogprob!(logpdf(Normal(pred_log_i, sig_k[idx]), obs_log_i))
             end
         end
     end
@@ -204,8 +192,7 @@ Bayesian state-space formulation of the statistical catch-at-age forward model:
     tau = lead.tau
     sr_deltas = sr.delta
     for t in eachindex(sr_deltas)
-        sr_delta_t = sr_deltas[t]
-        sr_delta_t ~ Normal(0.0, tau)
+        @addlogprob!(logpdf(Normal(0.0, tau), sr_deltas[t]))
     end
 
     return (theta = theta, log_ft = log_ft, rdevs = rdevs, ssb = sr.sbt, N = pop.N)

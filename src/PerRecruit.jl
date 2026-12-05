@@ -111,27 +111,30 @@ function load_per_recruit_config(path::AbstractString)
 end
 
 """
-    per_recruit_trajectory(cfg, f_mult::Integer = 1) -> (N, Z, C)
+    per_recruit_trajectory(cfg, f_mult::Real = 1.0; natural_mortality = nothing) -> (N, Z, C)
 
-Per-recruit numbers at age, total mortality and catch at age for a fishing multiplier
-applied to `cfg.fishing_mortality_input`:
+Computes per-recruit numbers at age, total instantaneous mortality, and Baranov catch at
+age for fishing multiplier `f_mult` applied to `cfg.fishing_mortality_input .* cfg.selectivity`:
 
 ```math
-N_a = N_{a-1}\\exp(-Z_{a-1}),\\quad Z_a = M_a + f\\,F_a,\\quad
-C_a = \\frac{f F_a}{Z_a}(1 - \\exp(-Z_a)) N_a
+N_a = N_{a-1}\\exp(-Z_{a-1}), \\qquad Z_a = M_a + f\\,F_a v_a, \\qquad
+C_a = \\frac{f F_a v_a}{Z_a}\\left(1 - \\exp(-Z_a)\\right) N_a
 ```
 
-`N_1 = 1`, so all results are per single recruit at the youngest age.
+initialized at ``N_1 = 1`` so all quantities are normalized per single recruit.
 
-# Arguments
-- `cfg`: [`PerRecruitConfig`](@ref) supplying the deterministic life-history terms.
-- `f_mult`: fishing multiplier applied to `cfg.fishing_mortality_input` and selectivity.
-- `natural_mortality`: optional override of `cfg.natural_mortality`, for example when the
-  Bayesian model perturbs `M`. Passing `nothing` (the default) uses the configured `M`,
-  so deterministic callers are unaffected and there is one trajectory implementation.
+# Inputs
+- `cfg`: [`PerRecruitConfig`](@ref) supplying life-history schedules.
+- `f_mult`: Non-negative fishing mortality multiplier.
+- `natural_mortality`: Optional age-specific natural mortality override (defaults to
+  `cfg.natural_mortality`).
+
+# Outputs
+- `(N, Z, C)`: Tuple of per-recruit survivorship, total mortality, and catch vectors.
 """
 function per_recruit_trajectory(cfg::PerRecruitConfig, f_mult::Real = 1.0;
-                                natural_mortality::Union{Nothing, AbstractVector{<:Real}} = nothing)
+                                natural_mortality::Union{Nothing, AbstractVector{<:Real}} = nothing,
+                                plus_group::Bool = true)
     n = length(cfg.ages)
 
     f_mult >= 0 || error("f_mult must be non-negative, got $f_mult.")
@@ -140,17 +143,21 @@ function per_recruit_trajectory(cfg::PerRecruitConfig, f_mult::Real = 1.0;
     length(m) == n ||
         error("natural_mortality override must have $n entries, got $(length(m)).")
 
-    N = Vector{Float64}(undef, n)
-    Z = Vector{Float64}(undef, n)
-    C = Vector{Float64}(undef, n)
+    T = promote_type(typeof(f_mult), eltype(m), Float64)
+    N = Vector{T}(undef, n)
+    Z = Vector{T}(undef, n)
+    C = Vector{T}(undef, n)
     F = f_mult .* cfg.fishing_mortality_input .* cfg.selectivity
-    N[1] = 1.0
+    N[1] = one(T)
     Z[1] = m[1] + F[1]
-    C[1] = (F[1] / Z[1]) * (1.0 - exp(-Z[1]))
+    C[1] = Z[1] > 0 ? (F[1] / Z[1]) * (one(T) - exp(-Z[1])) : zero(T)
     for a in 2:n
         N[a] = N[a - 1] * exp(-Z[a - 1])
         Z[a] = m[a] + F[a]
-        C[a] = (F[a] / Z[a]) * (1.0 - exp(-Z[a])) * N[a]
+        if plus_group && a == n && Z[n] > 0
+            N[n] /= (one(T) - exp(-Z[n]))
+        end
+        C[a] = Z[a] > 0 ? (F[a] / Z[a]) * (one(T) - exp(-Z[a])) * N[a] : zero(T)
     end
     return N, Z, C
 end
@@ -182,21 +189,12 @@ end
 """
     exploitation_rate(cfg, f_mult = 1.0) -> Float64
 
-Harvest rate ``F / Z`` weighted by catch, i.e. the fishable proportion of mortality
-actually removed by the fishery.
+Aggregate annual numerical exploitation fraction ``\\sum_a C_a / \\sum_a N_a``.
 """
 function exploitation_rate(cfg::PerRecruitConfig, f_mult::Real = 1.0)
-    _, Z, C = per_recruit_trajectory(cfg, f_mult)
-    tot_mort = sum(C .+ 0.0 .* Z)
-    tot_catch = 0.0
-    @inbounds for a in eachindex(C)
-        tot_catch += C[a]
-    end
-    # Z - C is natural-mortality mortality, so C / (Z - M) is not meaningful; the
-    # standard harvest rate uses the catch and the stock at risk.
-    N, _, _ = per_recruit_trajectory(cfg, f_mult)
+    N, _, C = per_recruit_trajectory(cfg, f_mult)
     stock = sum(N)
-    return stock > 0.0 ? tot_catch / stock : 0.0
+    return stock > 0.0 ? sum(C) / stock : 0.0
 end
 
 """
@@ -232,10 +230,18 @@ on its derivative, starting at the midpoint of the bracket.
 """
 function f_msy_proxy(cfg::PerRecruitConfig; lower::Real = 0.0, upper::Real = 10.0,
                      tol::Real = 1e-8)
-    # dYPR/df, forward-difference in the shared package convention.
-    dydf = f -> yield_per_recruit(cfg, f + 1.0e-6) - yield_per_recruit(cfg, f)
+    h = 1.0e-6
+    dydf = f -> begin
+        f_lo = max(0.0, f - h)
+        f_hi = f + h
+        (yield_per_recruit(cfg, f_hi) - yield_per_recruit(cfg, f_lo)) / (f_hi - f_lo)
+    end
+    # Flat-topped YPR with no interior maximum: return upper bound.
+    if dydf(upper) >= 0.0
+        return Float64(upper)
+    end
     return Solvers.solve_scalar_root(dydf, (lower + upper) / 2.0;
-                                      lower = lower, upper = upper, tol = tol)
+                                     lower = lower, upper = upper, tol = tol)
 end
 
 """
@@ -337,9 +343,11 @@ Y_t \\sim \\mathrm{Lognormal}\\left(\\log\\left(n\\,YPR(f_t)\\right),\\, \\sigma
     proc_sd ~ truncated(Normal(0.10, 0.05), 0.01, 0.50)
     obs_sd ~ truncated(Normal(prior_obs_sd, prior_obs_sd_sd), obs_sd_lower, obs_sd_upper)
 
-    # --- state: latent yearly f through a lognormal random walk ---------------
-    f_t = Vector{Float64}(undef, nt)
-    log_f = Vector{Float64}(undef, nt)
+    # --- state: latent yearly f through a lognormal random walk (AD-safe) -----
+    T = promote_type(typeof(f), typeof(m_multiplier), typeof(w_multiplier),
+                     typeof(proc_sd), typeof(obs_sd), Float64)
+    f_t = Vector{T}(undef, nt)
+    log_f = Vector{T}(undef, nt)
     log_f[1] ~ Normal(log(max(f, 1.0e-6)), 1.0e-3)
     f_t[1] = exp(log_f[1])
     for t in 2:nt

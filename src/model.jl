@@ -139,7 +139,7 @@ function StockModel(data::StockData, ctl::StockControl, pfc::ProjectionControl;
     wt_obs[end, :] .= avg_wt
     fa_bar = vec(sum(fec[1:(data.nyr - syr + 1), :]; dims = 1)) ./ (data.nyr - syr + 1)
     minimum(wt_obs) > 0 ||
-        error("Observed mean weight-at-age of 0 in the data file; please fix.")
+        error("Observed mean weight-at-age of 0 in the data file; weight-at-age must be positive.")
     wt_dev = similar(wt_obs)
     for j in 1:nages
         col = wt_obs[:, j]
@@ -217,23 +217,20 @@ end
 """
     selectivity_dims(isel_type, age_nodes, yr_nodes, nages, ny) -> (rows, cols)
 
-Dimensions of the selectivity parameter matrix of one gear:
+Returns the dimensions `(rows, cols)` of the selectivity parameter matrix for one gear:
 
 | type | form                                         | rows        | cols            |
 |:----:|:---------------------------------------------|:------------|:----------------|
 | 0    | uniform (no parameters)                      | 1           | 0               |
 | 1, 6 | logistic in age (6 = fixed)                  | 1           | 2               |
-| 2    | age-specific coefficients                    | 1           | 
-ages - 1`     |
+| 2    | age-specific coefficients                    | 1           | `nages - 1`     |
 | 3    | cubic spline over age nodes                  | 1           | `age_nodes`     |
-| 4    | cubic spline over age nodes, each year       | 
-y`        | `age_nodes`     |
+| 4    | cubic spline over age nodes, each year       | `ny`        | `age_nodes`     |
 | 5    | bicubic spline over age × year nodes         | `age_nodes` | `yr_nodes`      |
 | 7    | logistic in relative log weight              | 1           | 2               |
 | 8    | logistic in age + weight deviations          | 1           | 3               |
 | 11   | logistic in length                           | 1           | 2               |
-| 12   | cubic spline in length                       | 1           | 
-ages - 1`     |
+| 12   | cubic spline in length                       | 1           | `nages - 1`     |
 """
 function selectivity_dims(t::Integer, age_nodes::Integer, yr_nodes::Integer,
                           nages::Integer, ny::Integer)
@@ -254,7 +251,10 @@ function build_layout(data::StockData, ctl::StockControl, ny::Integer, ft_count:
     function add!(name, n, dims, lo, hi, ph, init)
         r = (pos[] + 1):(pos[] + n)
         pos[] += n
-        append!(lb, lo); append!(ub, hi); append!(phase, ph); append!(x0, init)
+        append!(lb, lo)
+        append!(ub, hi)
+        append!(phase, ph)
+        append!(x0, init)
         return ParameterBlock(name, r, dims, collect(Int, ph))
     end
     tc = ctl.theta_control
@@ -335,19 +335,28 @@ Concatenate named parameter blocks back into a full vector. The inverse of
 are stored column-major, consistently with `unpack`.
 """
 function assemble_x(L::ParameterLayout, parts::NamedTuple)
-    out = Vector{Float64}(undef, L.n)
-    out[L.theta.range] .= vec(collect(Float64, parts.theta))
+    T = promote_type(
+        Float64,
+        eltype(parts.theta),
+        mapreduce(eltype, promote_type, parts.sel_par; init = Float64),
+        eltype(parts.log_ft_pars),
+        eltype(parts.init_log_rec_devs),
+        eltype(parts.log_rec_devs),
+        eltype(parts.log_m_nodes)
+    )
+    out = Vector{T}(undef, L.n)
+    out[L.theta.range] .= vec(parts.theta)
     for (k, block) in enumerate(L.sel_par)
-        mtx = collect(Float64, parts.sel_par[k])
+        mtx = parts.sel_par[k]
         r, c = block.dims
         size(mtx) == (r, c) ||
             error("sel_par[$k] has size $(size(mtx)); expected ($r, $c).")
         out[block.range] .= vec(mtx)
     end
-    out[L.log_ft_pars.range] .= vec(collect(Float64, parts.log_ft_pars))
-    out[L.init_log_rec_devs.range] .= vec(collect(Float64, parts.init_log_rec_devs))
-    out[L.log_rec_devs.range] .= vec(collect(Float64, parts.log_rec_devs))
-    out[L.log_m_nodes.range] .= vec(collect(Float64, parts.log_m_nodes))
+    out[L.log_ft_pars.range] .= vec(parts.log_ft_pars)
+    out[L.init_log_rec_devs.range] .= vec(parts.init_log_rec_devs)
+    out[L.log_rec_devs.range] .= vec(parts.log_rec_devs)
+    out[L.log_m_nodes.range] .= vec(parts.log_m_nodes)
     all(isfinite, out) ||
         error("assemble_x: at least one value is non-finite.")
     return out

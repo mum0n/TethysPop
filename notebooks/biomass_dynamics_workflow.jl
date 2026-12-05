@@ -21,71 +21,54 @@ md"""
 
 This interactive workflow illustrates surplus production modeling using the **`TethysPop.BiomassDynamics`** submodule.
 
-### Conceptual Background & Analytical Assumptions
-1. **Aggregated Biomass Dynamics**:
-   Abstracts complex age- and size-structured demographic processes (growth, maturation, mortality, gear selectivity) into a single aggregate population biomass state variable $B_t$ (Schaefer 1954; Hilborn & Walters 1992).
-2. **Discrete Schaefer Logistic Production**:
-   Governed by the intrinsic population growth rate $r$ and environmental carrying capacity $K$:
-   $$\Delta B_t = r B_t \left(1 - \frac{B_t}{K}\right) - C_t$$
-   $$B_{t+1} = \max\left(0, B_t + \Delta B_t\right)$$
-   Assumes compensatory density dependence where net surplus production is a symmetric quadratic function of stock biomass maximized at $B_{\text{MSY}} = K/2$.
-3. **Biological Reference Points**:
-   Classical analytical reference points derived at equilibrium ($\Delta B_t = 0$):
-   $$B_{\text{MSY}} = \frac{K}{2}, \quad \text{MSY} = \frac{r K}{4}, \quad F_{\text{MSY}} = \frac{r}{2}, \quad U_{\text{MSY}} = 1 - e^{-F_{\text{MSY}}}$$
-4. **Seasonal Survey Timing & Observation Models**:
-   Surveys do not always occur at the start of the management year. The model incorporates intra-annual timing fractions $\tau \in [0, 1]$ (e.g. spring pre-fishery vs fall post-fishery) and catchability $q$:
-   $$I_t = q \left( B_t - \tau C_t \right)$$
-5. **Bayesian State-Space Formulation**:
-   Separates process error (environmental stochasticity in biological production) from observation error in survey indices:
-   $$\log(B_{t+1}) \sim \mathcal{N}\left(\log\left(B_t + r B_t(1 - B_t/K) - C_t\right), \sigma_p^2\right)$$
-   $$\log(I_t) \sim \mathcal{N}\left(\log(q B_t), \sigma_o^2\right)$$
+### Conceptual Background and Analytical Assumptions
+- **Aggregated Biomass Dynamics**:
+  Abstracts age- and size-structured demographic processes (growth, maturation, mortality, gear selectivity) into a single aggregate population biomass state variable $B_t$ (Schaefer 1954; Hilborn & Walters 1992).
+- **Discrete Schaefer Logistic Production**:
+  Governed by the intrinsic population growth rate $r$ and carrying capacity $K$:
+  $$\Delta B_t = r B_t \left(1 - \frac{B_t}{K}\right) - C_t$$
+  $$B_{t+1} = \max\left(0, B_t + \Delta B_t\right)$$
+  Assumes compensatory density dependence where net surplus production is a symmetric quadratic function of stock biomass maximized at $B_{\text{MSY}} = K/2$. The same transition is exposed in normalised form as `logistic_step_frac(m, r, k, c)` with `m = B / k`; both deterministic simulation and Bayesian inference call this shared transition.
+- **Biological Reference Points**:
+  Analytical reference points derived at equilibrium ($\Delta B_t = 0$):
+  $$B_{\text{MSY}} = \frac{K}{2}, \quad \text{MSY} = \frac{r K}{4}, \quad F_{\text{MSY}} = \frac{r}{2}, \quad U_{\text{MSY}} = 1 - e^{-F_{\text{MSY}}}$$
+- **Seasonal Survey Timing and Observation Models**:
+  Surveys do not always occur at the start of the management year. The model incorporates intra-annual timing fractions $\tau \in [0, 1]$ (e.g., spring pre-fishery versus fall post-fishery) and catchability $q$:
+  $$I_t = q \left( B_t - \tau C_t \right)$$
+- **Bayesian State-Space Formulation**:
+  Separates process error (environmental stochasticity in biological production) from observation error in survey indices:
+  $$\log(B_{t+1}) \sim \mathcal{N}\left(\log\left(B_t + r B_t(1 - B_t/K) - C_t\right), \sigma_p^2\right)$$
+  $$\log(I_t) \sim \mathcal{N}\left(\log(q B_t), \sigma_o^2\right)$$
 
 ### Key References
 - Schaefer, M.B. (1954). Some aspects of the dynamics of populations important to the management of the commercial marine fisheries. *Bull. Inter-Am. Trop. Tuna Comm.*, 1: 27–56.
 - Hilborn, R., & Walters, C.J. (1992). *Quantitative Fisheries Stock Assessment: Choice, Dynamics and Uncertainty*. Chapman and Hall, New York.
 - Polacheck, T., Hilborn, R., & Punt, A.E. (1993). Fitting surplus production models: comparing methods and measuring uncertainty. *Can. J. Fish. Aquat. Sci.*, 50(12): 2597–2607.
 
-## Method, assumptions, strengths, weaknesses
-
-**Method.** Discrete logistic surplus production with impulsive catch removal:
-
-```
-B[t+1] = max(0, B[t] + r * B[t] * (1 - B[t] / k) - C[t])
-```
-
-The same transition is exposed in normalised form as `logistic_step_frac(m, r, k, c)` with
-`m = B / k`, and both the deterministic `simulate_logistic_discrete` and the Turing model
-call that one function, so the two paths cannot drift apart.
+### Assumptions, Strengths, and Weaknesses
 
 **Assumptions**
-- Biomass, catch and survey index are all in the same units and refer to the same
-  aggregate stock.
-- The survey index `I_t = q (B_t - tau C_t)` is a fixed proportion of biomass; `q` is
-  constant.
-- Equilibrium reference points `B_MSY = K/2`, `MSY = rK/4`, `F_MSY = r/2` hold only if
-  biomass is at equilibrium, which a simulated trajectory with impulsive removals is not.
-- Seasonal timing `tau` is constant across the series unless a transition year is given.
-- Log-linearised process error is independent across years.
+- Biomass, catch, and survey index share consistent units and refer to the same aggregate stock.
+- The survey index $I_t = q (B_t - \tau C_t)$ is a fixed proportion of biomass with constant catchability $q$.
+- Equilibrium reference points $B_{\text{MSY}} = K/2$, $\text{MSY} = rK/4$, and $F_{\text{MSY}} = r/2$ hold only near equilibrium; trajectories with impulsive removals depart from equilibrium.
+- Seasonal timing $\tau$ is constant across the series unless a transition year is specified.
+- Log-scale process errors are independent across years.
 
 **Strengths**
-- Few parameters; fits a short or sparse catch-and-index series.
-- Equilibrium reference points have closed forms and are cheap to evaluate.
-- Process and observation error are separated, which prevents the common optimism of
-  least-squares fits on indexed data.
-- Runs fast enough for large scenario sweeps.
+- Compact parameterisation suitable for short or sparse catch-and-index series.
+- Closed-form equilibrium reference points.
+- Separation of process and observation error avoids the bias of pure observation-error least-squares fits.
 
 **Weaknesses**
-- No age structure, selectivity, or ontogenetic changes in availability.
-- `K` and `q` are separately identified only through the shape of the series; with
-  low indices the surplus production curve is essentially unbounded.
-- Very sensitive to the assumed survey timing.
-- Intermittent or impulsive removals violate the equilibrium reference-point derivation,
-  so `F_MSY` should be treated as indicative rather than as an advice threshold.
+- No age structure, selectivity, or ontogenetic shifts in availability.
+- $K$ and $q$ are separately identified only through contrast in the index series.
+- Sensitive to assumed survey timing $\tau$.
+- Intermittent or impulsive removals violate the equilibrium reference-point derivation, so $F_{\text{MSY}}$ is indicative rather than an exact harvest threshold.
 """
 
 # ╔═╡ 20000001-0000-0000-0000-000000000003
 md"""
-## 1. Load Ingested Snow Crab Biomass Data (Parquet)
+## Load Ingested Snow Crab Biomass Data (Parquet)
 
 Load the ingested annual survey biomass and uncertainty series for Scotian Shelf snow crab areas:
 - `cfaall`: Scotian Shelf total
@@ -109,7 +92,7 @@ end
 
 # ╔═╡ 20000001-0000-0000-0000-000000000005
 md"""
-## 2. Simulate Discrete Logistic Surplus Production
+## Simulate Discrete Logistic Surplus Production
 
 Simulate forward biomass trajectories under a Schaefer discrete logistic model given annual catch removals:
 """
@@ -137,7 +120,7 @@ end
 
 # ╔═╡ 20000001-0000-0000-0000-000000000007
 md"""
-## 3. Schaefer Equilibrium Reference Points
+## Schaefer Equilibrium Reference Points
 
 Compute analytical MSY reference points:
 """
@@ -155,7 +138,7 @@ end
 
 # ╔═╡ 20000001-0000-0000-0000-000000000009
 md"""
-## 4. Visualizations: Trajectories and Fishery Footprint
+## Visualizations: Trajectories and Fishery Footprint
 
 Evaluate state variable dynamics and the fishery depletion footprint:
 $$\text{Footprint}_t = \frac{B_t^{\text{unfished}} - B_t^{\text{fished}}}{B_t^{\text{unfished}}}$$
@@ -185,7 +168,7 @@ end
 # ╠═20000001-0000-0000-0000-000000000004
 # ╠═20000001-0000-0000-0000-000000000005
 # ╠═20000001-0000-0000-0000-000000000006
-# ╠═20000001-0000-0000-0000-000000000007
+# ╟─20000001-0000-0000-0000-000000000007
 # ╠═20000001-0000-0000-0000-000000000008
-# ╠═20000001-0000-0000-0000-000000000009
+# ╟─20000001-0000-0000-0000-000000000009
 # ╠═20000001-0000-0000-0000-000000000010

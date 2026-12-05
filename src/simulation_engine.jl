@@ -1,35 +1,15 @@
 # ------------------------------------------------------------------------------------
-# Implementation of `SimulationEngine`, wrapped by `src/SimulationEngine.jl`, which
-# declares the module and provides the user-facing docstring.
+# Implementation of `SimulationEngine`, wrapped by `src/SimulationEngine.jl`.
 #
-# Two interchangeable representations of the same projection:
-#
-#   1. Agent-based. Each group (age class, life stage, cohort or gear) is one agent
-#      whose per-step transition is the producing model's own forward recursion.
-#   2. Reaction network. Each group is a species; recruitment, advancement, retention,
-#      natural mortality and fishing removals are reactions, simulated with a
-#      time-binned Gillespie SSA.
-#
-# Dependency note (historical): see the header comment
-# --------------------
-# Agents.jl, Catalyst.jl, ModelingToolkit.jl and JumpProcesses.jl are not resolvable in
-# this environment: the local package registry caps CSV.jl at 0.3.0-1.1.0, which
-# Agents.jl >= 6 requires, so `Pkg.add` reports "Unsatisfiable requirements". Both
-# representations are therefore implemented here, with interfaces shaped so the swap to
-# those packages is mechanical and local to this file:
-#
-#   * Agents.jl       : `AgentSpec` + `agent_step!` / `model_step!` map onto
-#                       `ABM(agent_type, model, agent_step!, model_step!)`.
-#   * Catalyst.jl     : `build_reaction_network` emits the same species, stoichiometry
-#                       and propensities as `@reaction_network`.
-#   * JumpProcesses.jl: `simulate_ssa` is the time-binned (tSSA) variant; its reaction
-#                       list is exactly what `JumpProcesses.JumpSystem` consumes.
+# Provides two stochastic representations alongside the closed-form matrix recursion:
+#   - Agent-based: each group (age class or life stage) is represented by integer-count
+#     agents with binomial survival/advancement and Poisson recruitment transitions.
+#   - Reaction network: each group is a chemical species, and recruitment, advancement,
+#     retention, natural mortality, and fishing removals are compiled via Catalyst.jl
+#     and simulated with time-binned Gillespie SSA (`simulate_ssa`) or JumpProcesses.jl
+#     (`simulate_ssa_jump`).
 # ------------------------------------------------------------------------------------
 
-# The catch-at-age machinery is a sibling module; this qualified import avoids a
-# circular reference while the package is still loading.
-import ..StatisticalCatchAtAge
-const CATCH = StatisticalCatchAtAge
 
 using LinearAlgebra
 using Statistics
@@ -419,23 +399,24 @@ function project_state(params::BiologicalParameters, state::ProjectionState;
     for step in 1:n_years
         p = mode === :single_draw ? held :
             ensemble.draws[rand(rng, 1:length(ensemble.draws))]
-        _apply_step!(out, n, p, state, t, step, year_offset, direction)
+        _apply_step!(out, n, p, state, t, step, n_years, year_offset, direction)
         t += direction === :forward ? 1 : -1
     end
     return out
 end
 
 """
-    _apply_step!(out, n, p, state, t, step, year_offset, direction) -> Nothing
+    _apply_step!(out, n, p, state, t, step, n_years, year_offset, direction) -> Nothing
 
 One projection step using parameter set `p`, pushing the resulting state onto `out`.
 """
 function _apply_step!(out, n, p::BiologicalParameters, state::ProjectionState,
-                      t::Int, step::Int, year_offset::Int, direction::Symbol)
+                      t::Int, step::Int, n_years::Int, year_offset::Int, direction::Symbol)
     ny = size(p.harvest_rate, 2)
     A = _projection_matrix(p)
     surv = exp(-p.natural_mortality)
-    yidx = ((state.source_year + step - 1 + year_offset - 1) % ny) + 1
+    step_offset = direction === :forward ? (step - 1) : (n_years - step)
+    yidx = mod((state.source_year - 1) + (year_offset - 1) + step_offset, ny) + 1
     u = @view p.harvest_rate[:, yidx]
 
     if direction === :forward
@@ -468,7 +449,8 @@ function _project_state_one(params::BiologicalParameters, state::ProjectionState
         ny = size(params.harvest_rate, 2)
         A = _projection_matrix(params)
         surv = exp(-params.natural_mortality)
-        yidx = ((state.source_year + step - 1 + year_offset - 1) % ny) + 1
+        step_offset = direction === :forward ? (step - 1) : (n_years - step)
+        yidx = mod((state.source_year - 1) + (year_offset - 1) + step_offset, ny) + 1
         u = @view params.harvest_rate[:, yidx]
 
         if direction === :forward
@@ -507,15 +489,29 @@ function _ensemble_mean(ens::ParameterEnsemble)
     # Explicit accumulation rather than `mean(gen)`: the generic `mean` of a generator
     # of vectors resolves to `sum(gen) / length(gen)`, which works for numeric iterables
     # but is an unclear and fragile expression here.
-    w = zeros(Float64, ng); mat = zeros(Float64, ng); fert = zeros(Float64, ng)
-    adv = zeros(Float64, ng); ret = zeros(Float64, ng); init = zeros(Float64, ng)
+    w = zeros(Float64, ng)
+    mat = zeros(Float64, ng)
+    fert = zeros(Float64, ng)
+    adv = zeros(Float64, ng)
+    ret = zeros(Float64, ng)
+    init = zeros(Float64, ng)
     m = 0.0
     for d in ens.draws
-        w .+= d.weights; mat .+= d.maturity; fert .+= d.fertility
-        adv .+= d.advance; ret .+= d.retention; init .+= d.initial_numbers
+        w .+= d.weights
+        mat .+= d.maturity
+        fert .+= d.fertility
+        adv .+= d.advance
+        ret .+= d.retention
+        init .+= d.initial_numbers
         m += d.natural_mortality
     end
-    w ./= n; mat ./= n; fert ./= n; adv ./= n; ret ./= n; init ./= n; m /= n
+    w ./= n
+    mat ./= n
+    fert ./= n
+    adv ./= n
+    ret ./= n
+    init ./= n
+    m /= n
 
     sel = dropdims(mean(_stack3([d.selectivity for d in ens.draws]); dims = 1); dims = 1)
     fm = dropdims(mean(_stack3([d.fishing_mortality for d in ens.draws]); dims = 1); dims = 1)
@@ -569,7 +565,7 @@ function project_from_slice(params::BiologicalParameters,
         error("slice_index must be in 1:$ny, got $slice_index.")
     st = _state_of(numbers_slice, params, slice_index - 1, slice_index)
     return project_state(params, st; direction = direction, n_years = n_years,
-                          year_offset = slice_index - 1)
+                          year_offset = 1)
 end
 
 # -----------------------------------------------------------------------------------
@@ -709,46 +705,40 @@ function agent_step!(agent::GroupAgent, params::BiologicalParameters;
 end
 
 """
-    model_step!(pop; rng=Random.default_rng()) -> Nothing
+    model_step!(pop; rng = Random.default_rng()) -> Nothing
 
-Run one annual step for the whole population:
+Advances the agent population by one annual time step:
+- **Recruitment**: Adds new individuals to group 1 drawn from
+  ``\\mathrm{Poisson}(\\sum_k f_k n_k e^{-M})``.
+- **Transition**: Splits each agent into stayers and advancers via [`agent_step!`](@ref).
+- **Removals**: Applies binomial fishing survival ``1 - u_{g,t}`` to both subsets, drops
+  empty agents, and increments `pop.year`.
 
-1. **Recruitment.** New individuals are added to group 1, with expected number
-   ``\\sum_k f_k n_k``, drawn from a Poisson distribution. This is the `recruit`
-   reaction in the reaction network, so both stochastic representations carry the same
-   recruitment mechanism.
-2. **Transition.** Each agent is split into its stayers and advancers.
-3. **Removals.** Both halves are exposed to the fishing removal rate of their group at
-   the population's current year, and the clock advances.
+# Inputs
+- `pop`: [`AgentPopulation`](@ref) updated in place.
+- `rng`: Random number generator.
 
-Agents with no individuals are dropped. This is the `model_step!` hook that
-`Agents.jl` would call once per tick.
+# Outputs
+- `nothing`.
 """
-function model_step!(pop::AgentPopulation; rng::AbstractRNG = Random.default_rng())
+function _model_step_with_removals!(pop::AgentPopulation; rng::AbstractRNG = Random.default_rng())
     ny = size(pop.params.harvest_rate, 2)
     yidx = ((pop.year) % ny) + 1
     p = pop.params
 
-    # 1. Recruitment into group 1, from the fertility of every group. Fertility in the
-    #    Lefkovitch matrix convention is the offspring of a *surviving* individual, and
-    #    `project_state` scales the whole product A·n by e^{-M}, so the expectation here
-    #    carries the same survivorship factor. Without it the agent and closed-form
-    #    recursions diverge by exactly e^{-M} on the recruitment term.
+    # Expected newborn recruits in simulated-individual units (scaling-invariant).
+    # Evaluated from pre-step abundance with the same exp(-M) survivorship factor as
+    # `project_state`.
     abundance = group_abundance(pop)
     surv = exp(-p.natural_mortality)
-    expected = sum(p.fertility[k] * abundance[k] * surv for k in 1:p.n_groups)
-    n_new = expected > 0 ? rand(rng, Poisson(expected)) : 0
-    if n_new > 0
-        id = maximum(a.id for a in pop.agents; init = 0)
-        for _ in 1:Int(n_new)
-            id += 1
-            push!(pop.agents, GroupAgent(id, 1, 1))
-        end
-    end
+    expected_sim = sum(p.fertility[k] * (abundance[k] / pop.spec.scaling) * surv
+                       for k in 1:p.n_groups)
+    n_new = expected_sim > 0 ? rand(rng, Poisson(expected_sim)) : 0
 
-    # 2 & 3. Transition and removals.
+    # Transition and harvest removals for existing agents.
     retained = GroupAgent[]
     next_id = maximum(a.id for a in pop.agents; init = 0)
+    harvested_biomass = 0.0
 
     for a in pop.agents
         stayer = agent_step!(a, p; rng = rng)
@@ -757,7 +747,9 @@ function model_step!(pop::AgentPopulation; rng::AbstractRNG = Random.default_rng
                 continue
             end
             u = p.harvest_rate[b.group, yidx]
-            b.n_individuals = rand(rng, Binomial(b.n_individuals, 1.0 - u))
+            n_before = b.n_individuals
+            b.n_individuals = rand(rng, Binomial(n_before, 1.0 - u))
+            harvested_biomass += (n_before - b.n_individuals) * pop.spec.scaling * p.weights[b.group]
             if b.n_individuals > 0
                 if b.id == -1
                     next_id += 1
@@ -768,8 +760,25 @@ function model_step!(pop::AgentPopulation; rng::AbstractRNG = Random.default_rng
         end
     end
 
+    # Newborn recruits enter group 1 and undergo only fishing survival (1 - u_1),
+    # matching the closed-form matrix recursion A * n * exp(-M) * (1 - u).
+    if n_new > 0
+        u1 = p.harvest_rate[1, yidx]
+        n_rec_surv = rand(rng, Binomial(Int(n_new), 1.0 - u1))
+        harvested_biomass += (Int(n_new) - n_rec_surv) * pop.spec.scaling * p.weights[1]
+        if n_rec_surv > 0
+            next_id += 1
+            push!(retained, GroupAgent(next_id, 1, n_rec_surv))
+        end
+    end
+
     pop.agents = retained
     pop.year += 1
+    return harvested_biomass
+end
+
+function model_step!(pop::AgentPopulation; rng::AbstractRNG = Random.default_rng())
+    _model_step_with_removals!(pop; rng = rng)
     return nothing
 end
 
@@ -816,11 +825,10 @@ function run_agent_projection(params::BiologicalParameters, n_years::Integer;
     states = [copy(params.initial_numbers)]
     removals = Float64[]
     for _ in 1:n_years
-        before = group_abundance(pop)
-        model_step!(pop; rng = rng)
+        removed_biomass = _model_step_with_removals!(pop; rng = rng)
         after = group_abundance(pop)
         push!(states, after)
-        push!(removals, max(0.0, sum((before .- after) .* params.weights)))
+        push!(removals, removed_biomass)
     end
     return states, removals
 end
@@ -877,10 +885,10 @@ Assemble the reaction system:
 
 | reaction | stoichiometry | propensity |
 |:---------|:--------------|:-----------|
-`recruit`   | `∅ -> x1`     | `sum(k, fertility[k] * n_k)`
-`advance_k` | `x_k -> x_{k+1}` | `advance[k] * M * n_k`
-`retain_k`  | `x_k -> x_k`  | `retention[k] * M * n_k`
-`natural_k` | `x_k -> ∅`    | `(1 - advance_k - retention_k) * M * n_k`
+`recruit`   | `∅ -> x1`     | `sum(k, fertility[k] * exp(-M) * n_k)`
+`advance_k` | `x_k -> x_{k+1}` | `advance[k] * n_k`
+`retain_k`  | `x_k -> x_k`  | `retention[k] * n_k`
+`natural_k` | `x_k -> ∅`    | `M * n_k`
 `harvest_k` | `x_k -> ∅`    | `u_k(t) * n_k`
 
 Retention leaves an individual in place, so it is a reaction with no net
@@ -895,22 +903,21 @@ function build_reaction_network(params::BiologicalParameters)
 
     push!(reactions, Reaction(
         :recruit, Int[], [1], :rate_recruit,
-        (st, pp, t) -> sum(pp.fertility[k] * st[k] for k in 1:n)))
+        (st, pp, t) -> sum(pp.fertility[k] * exp(-pp.natural_mortality) * st[k] for k in 1:n)))
 
     for k in 1:(n - 1)
         push!(reactions, Reaction(
             Symbol(:advance_, k), [k], [k + 1], Symbol(:rate_advance_, k),
-            (st, pp, t) -> pp.advance[k] * pp.natural_mortality * st[k]))
+            (st, pp, t) -> pp.advance[k] * st[k]))
     end
 
     for k in 1:n
-        remainder = max(0.0, 1.0 - params.advance[k] - params.retention[k])
         push!(reactions, Reaction(
             Symbol(:retain_, k), [k], [k], Symbol(:rate_retain_, k),
-            (st, pp, t) -> pp.retention[k] * pp.natural_mortality * st[k]))
+            (st, pp, t) -> pp.retention[k] * st[k]))
         push!(reactions, Reaction(
             Symbol(:natural_, k), [k], Int[], Symbol(:rate_natural_, k),
-            (st, pp, t) -> remainder * pp.natural_mortality * st[k]))
+            (st, pp, t) -> pp.natural_mortality * st[k]))
         push!(reactions, Reaction(
             Symbol(:harvest_, k), [k], Int[], Symbol(:rate_harvest_, k),
             (st, pp, t) -> begin
@@ -1171,11 +1178,10 @@ function jump_parameters(rs::ReactionSystem, net::ReactionNetwork, year_index::I
         sym_rates[Symbol(:rate_recruit_, k)] = p.fertility[k] * exp(-p.natural_mortality)
     end
     for k in 1:(n - 1)
-        sym_rates[Symbol(:rate_advance_, k)] = p.advance[k] * p.natural_mortality
+        sym_rates[Symbol(:rate_advance_, k)] = p.advance[k]
     end
     for k in 1:n
-        sym_rates[Symbol(:rate_natural_, k)] =
-            max(0.0, 1.0 - p.advance[k] - p.retention[k]) * p.natural_mortality
+        sym_rates[Symbol(:rate_natural_, k)] = p.natural_mortality
         sym_rates[Symbol(:rate_harvest_, k)] = p.harvest_rate[k, yidx]
     end
 
@@ -1240,9 +1246,10 @@ end
 """
     save_ensemble(zarr_dir, ensemble) -> zarr_dir
 
-Persist a [`ParameterEnsemble`](@ref) as a chunked Zarr array store at `zarr_dir`, so the
-projection engine can select from it later without the original Turing model or chains in
-memory.
+Persist a [`ParameterEnsemble`](@ref) as a chunked Zarr array store. Relative paths
+resolve beneath the TethysPop lakehouse namespace; absolute paths are explicit overrides.
+The projection engine can then select from the archive without the original Turing model
+or chains in memory.
 
 Fields are stacked across draws into dense arrays:
 
@@ -1254,17 +1261,18 @@ Fields are stacked across draws into dense arrays:
 `fishing_mortality` | `(n_draws, n_groups, n_fcols)`
 `harvest_rate` | `(n_draws, n_groups, n_years)`
 
-Zarr is used because it is the package's existing multidimensional export path
-(`write_zarr`), it chunks large archives without loading them whole, and its array
-semantics match the draw structure directly: a projection needs one whole draw per step,
-which is one chunk along the draw axis. `model` and `mode` are stored as integer codes
-with their label tables, because Zarr has no native string dataset.
+Zarr is used because its multidimensional array semantics match the draw structure
+and support chunked storage. The current loader materializes stored arrays in memory;
+`n_draws` limits the returned ensemble but is not yet a streaming read. `model` and
+`mode` are stored as integer codes with their label tables, because Zarr has no native
+string dataset.
 
 # Shape constraint
 Every draw must share the same group count and harvest-rate column count, so the archive
 is a rectangular stack. Mismatched shapes are rejected at save time.
 """
 function save_ensemble(zarr_dir::AbstractString, ensemble::ParameterEnsemble)
+    zarr_path = TethysPop._resolve_zarr_output_path(zarr_dir)
     isempty(ensemble.draws) && error("Cannot save an empty ensemble.")
     ref = ensemble.draws[1]
     ng = ref.n_groups
@@ -1284,15 +1292,14 @@ function save_ensemble(zarr_dir::AbstractString, ensemble::ParameterEnsemble)
             error("Draw $i has $(size(d.fishing_mortality, 2)) fishing-mortality columns, draw 1 has $nfm.")
     end
 
-    isdir(zarr_dir) && rm(zarr_dir; recursive = true, force = true)
-    mkpath(zarr_dir)
+    isdir(zarr_path) && rm(zarr_path; recursive = true, force = true)
+    mkpath(zarr_path)
 
     n_groups_arr = [d.n_groups for d in ensemble.draws]
-    _zput(zarr_dir, "n_groups", n_groups_arr)
-    _zput(zarr_dir, "natural_mortality", [d.natural_mortality for d in ensemble.draws])
-    # Vector fields are stored draw-first as `(n_draws, n_groups)` so that draw `i` is
-    # `arr[i, :]`. `reduce(hcat)` would give the transpose, which would silently swap
-    # the group and draw axes.
+    _zput(zarr_path, "n_groups", n_groups_arr)
+    _zput(zarr_path, "natural_mortality", [d.natural_mortality for d in ensemble.draws])
+
+    # Store vectors draw-first as `(n_draws, n_groups)` so draw `i` is `arr[i, :]`.
     for (nm, field) in (("weights", :weights), ("maturity", :maturity),
                         ("fertility", :fertility), ("advance", :advance),
                         ("retention", :retention), ("initial_numbers", :initial_numbers))
@@ -1300,25 +1307,20 @@ function save_ensemble(zarr_dir::AbstractString, ensemble::ParameterEnsemble)
         for (i, d) in enumerate(ensemble.draws)
             arr[i, :] .= getfield(d, field)
         end
-        _zput(zarr_dir, nm, arr)
+        _zput(zarr_path, nm, arr)
     end
-    _zput(zarr_dir, "selectivity", _stack3([d.selectivity for d in ensemble.draws]))
-    _zput(zarr_dir, "fishing_mortality", _stack3([d.fishing_mortality for d in ensemble.draws]))
-    _zput(zarr_dir, "harvest_rate", _stack3([d.harvest_rate for d in ensemble.draws]))
+    _zput(zarr_path, "selectivity", _stack3([d.selectivity for d in ensemble.draws]))
+    _zput(zarr_path, "fishing_mortality", _stack3([d.fishing_mortality for d in ensemble.draws]))
+    _zput(zarr_path, "harvest_rate", _stack3([d.harvest_rate for d in ensemble.draws]))
 
-    # `model` and `mode` are integer codes into label tables, since Zarr datasets are
-    # numeric.
+    # Zarr datasets are numeric, so model and mode use integer codes plus label tables.
     models = unique([string(d.source.model) for d in ensemble.draws])
     modes = unique([string(d.source.mode) for d in ensemble.draws])
     m_index = Dict(m => i for (i, m) in enumerate(models))
     mode_index = Dict(m => i for (i, m) in enumerate(modes))
-    _zput(zarr_dir, "model_code", [m_index[string(d.source.model)] for d in ensemble.draws])
-    _zput(zarr_dir, "mode_code", [mode_index[string(d.source.mode)] for d in ensemble.draws])
+    _zput(zarr_path, "model_code", [m_index[string(d.source.model)] for d in ensemble.draws])
+    _zput(zarr_path, "mode_code", [mode_index[string(d.source.mode)] for d in ensemble.draws])
 
-    # Metadata goes in a JSON sidecar rather than Zarr group attributes: the array
-    # datasets are created directly under the store (matching `write_zarr` in
-    # `src/report.jl`), so there is no `.zgroup` whose `attrs` could be opened, and a
-    # sidecar is readable with the stdlib reader.
     manifest = Dict(
         "ensemble_id" => ensemble.ensemble_id,
         "n_draws" => n,
@@ -1329,11 +1331,10 @@ function save_ensemble(zarr_dir::AbstractString, ensemble::ParameterEnsemble)
         "model_labels" => models,
         "mode_labels" => modes,
     )
-    open(joinpath(zarr_dir, "ensemble_attrs.json"), "w") do io
+    open(joinpath(zarr_path, "ensemble_attrs.json"), "w") do io
         println(io, JSON.json(manifest))
     end
-
-    return zarr_dir
+    return zarr_path
 end
 
 """
@@ -1353,10 +1354,7 @@ end
 """
     _zget(path, name) -> Array
 
-Read a dataset `name` from a Zarr store into a dense `Array`. Datasets are opened by
-their own path rather than through a root group, because `zcreate` writes them directly
-under the store (the convention `write_zarr` uses) and no `.zgroup` metadata exists at
-the root to open.
+Read a dataset `name` from a Zarr store into a dense `Array`.
 """
 function _zget(path::AbstractString, name::AbstractString)
     z = Zarr.zopen(joinpath(path, name))
@@ -1364,14 +1362,20 @@ function _zget(path::AbstractString, name::AbstractString)
 end
 
 """
-    _zput(zarr_dir, name, arr) -> Nothing
+    _zput(path, name, arr) -> Nothing
 
-Write `arr` as a Zarr dataset `name` under `zarr_dir`, creating it with the array's own
-shape. Intended for the ensemble archive, where every dataset is written once.
+Write `arr` as a dataset in the Zarr store at `path`.
 """
-function _zput(zarr_dir::AbstractString, name::AbstractString, arr::AbstractArray)
-    z = Zarr.zcreate(eltype(arr), size(arr)...; path = joinpath(zarr_dir, name))
-    z .= arr
+function _zput(path::AbstractString, name::AbstractString, arr::AbstractArray)
+    out_arr = arr isa AbstractArray{Float64} ? Float32.(arr) : arr
+    comp = eltype(out_arr) <: AbstractString ?
+           Zarr.ZstdCompressor(; level = 7) :
+           Zarr.BloscCompressor(; cname = "zstd", clevel = 7, shuffle = 1)
+    z = Zarr.zcreate(
+        eltype(out_arr), size(out_arr)...;
+        path = joinpath(path, name), compressor = comp
+    )
+    z[ntuple(_ -> Colon(), ndims(out_arr))...] = out_arr
     return nothing
 end
 
@@ -1391,7 +1395,7 @@ _stack3(mats::Vector{<: AbstractMatrix}) = permutedims(cat(mats...; dims = 3), (
 """
     load_ensemble(path; n_draws::Integer = 0) -> ParameterEnsemble
 
-Read a [`ParameterEnsemble`](@ref) written by [`save_ensemble`](@ref). `n_draws` limits
+Read a [`ParameterEnsemble`](@ref) written by [`save_ensemble`](@ref). Relative paths resolve in the TethysPop lakehouse namespace; absolute paths are explicit overrides. `n_draws` limits
 how many draws are retained (the first `n_draws`), keeping ensemble sizes bounded for
 long-horizon projections; 0 keeps all.
 
@@ -1401,6 +1405,7 @@ malformed archive is rejected with a message naming the draw and field, so a cor
 store cannot silently produce a plausible but wrong projection.
 """
 function load_ensemble(path::AbstractString; n_draws::Integer = 0)
+    path = TethysPop._resolve_zarr_output_path(path)
     isdir(path) || error("Ensemble archive not found: $path")
     manifest_path = joinpath(path, "ensemble_attrs.json")
     isfile(manifest_path) ||

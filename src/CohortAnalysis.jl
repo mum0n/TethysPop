@@ -1,15 +1,15 @@
 # ------------------------------------------------------------------------------------
-# Module for Cohort Analysis & Virtual Population Analysis (VPA)
+# Module for Cohort Analysis and Virtual Population Analysis (VPA).
 # ------------------------------------------------------------------------------------
 
 """
     TethysPop.CohortAnalysis
 
-Cohort reconstruction and Virtual Population Analysis:
-- Pope's (1972) backward cohort reconstruction approximation.
-- Exact Gulland/Baranov VPA, with each age-by-year `F` inverted by the shared
-  scalar root solver in [`Solvers`](@ref).
-- Spawning stock biomass and fishing mortality estimation.
+Backward cohort reconstruction and Virtual Population Analysis:
+- Pope's (1972) mid-year impulse cohort approximation.
+- Exact Gulland (1965) / Baranov (1918) VPA solved via [`Solvers.solve_scalar_root`](@ref).
+- ADAPT conditional maximum likelihood survey calibration (Gavaris 1988).
+- Bayesian state-space cohort analysis and ADAPT VPA in `Turing.jl`.
 """
 module CohortAnalysis
 

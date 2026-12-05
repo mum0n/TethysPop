@@ -144,9 +144,12 @@ function write_report(io::IO, m::StockModel, x::AbstractVector{<:Real})
 end
 
 function write_report(path::AbstractString, m::StockModel, x::AbstractVector{<:Real})
-    open(path, "w") do f
+    output_path = TethysPop.resolve_output_path(path)
+    mkpath(dirname(output_path))
+    open(output_path, "w") do f
         write_report(f, m, x)
     end
+    return output_path
 end
 
 """
@@ -187,12 +190,21 @@ end
 """
     write_parquet(filepath, model, x) -> String
 
-Export annual assessment trajectories to Apache Parquet format for high-throughput
-columnar analytics.
+Write annual assessment trajectories as a Zstd-compressed Parquet table. Relative
+paths resolve beneath the TethysPop lakehouse namespace; absolute paths are explicit
+overrides. A missing `.parquet` extension is appended.
 """
 function write_parquet(filepath::AbstractString, m::StockModel, x::AbstractVector{<:Real})
+    output_path = TethysPop.resolve_output_path(filepath)
+    stem, extension = splitext(output_path)
+    if isempty(extension)
+        output_path = output_path * ".parquet"
+    elseif lowercase(extension) != ".parquet"
+        throw(ArgumentError("Parquet output path must end in .parquet: $(filepath)"))
+    end
+
     traj = extract_trajectories(m, x)
-    tbl = (
+    table = DataFrame(
         year = traj.year,
         biomass = traj.biomass,
         spawning_biomass = traj.spawning_biomass,
@@ -200,42 +212,44 @@ function write_parquet(filepath::AbstractString, m::StockModel, x::AbstractVecto
         catch_total = traj.catch_total,
         f_mean = traj.f_mean
     )
-    Parquet2.writefile(filepath, tbl)
-    return filepath
+    mkpath(dirname(output_path))
+    Parquet2.writefile(output_path, table; compression_codec = :zstd)
+    return output_path
 end
 
 """
     write_zarr(zarr_dir, model, x) -> String
 
-Export multidimensional assessment states (numbers-at-age `N` [year × age], total
-fishing mortality `F` [year × age], and annual scalar indicators) to a chunked Zarr
-array store.
+Export multidimensional assessment states to a Zarr store. Relative paths resolve
+beneath the TethysPop lakehouse namespace; absolute paths are explicit overrides. A
+missing `.zarr` extension is appended.
 """
 function write_zarr(zarr_dir::AbstractString, m::StockModel, x::AbstractVector{<:Real})
+    output_path = TethysPop._resolve_zarr_output_path(zarr_dir)
     traj = extract_trajectories(m, x)
-    if isdir(zarr_dir)
-        rm(zarr_dir; recursive = true, force = true)
+    isdir(output_path) && rm(output_path; recursive = true, force = true)
+    mkpath(output_path)
+
+    comp = Zarr.BloscCompressor(; cname = "zstd", clevel = 7, shuffle = 1)
+    z_n = Zarr.zcreate(
+        Float32, size(traj.N)...;
+        path = joinpath(output_path, "N"), compressor = comp
+    )
+    z_n[:, :] = Float32.(traj.N)
+    z_f = Zarr.zcreate(
+        Float32, size(traj.F)...;
+        path = joinpath(output_path, "F"), compressor = comp
+    )
+    z_f[:, :] = Float32.(traj.F)
+
+    for (name, values) in (("spawning_biomass", traj.spawning_biomass),
+                           ("recruitment", traj.recruitment), ("year", traj.year))
+        out_vals = (name == "year") ? values : Float32.(values)
+        z = Zarr.zcreate(
+            eltype(out_vals), length(out_vals);
+            path = joinpath(output_path, name), compressor = comp
+        )
+        z[:] = out_vals
     end
-    mkpath(zarr_dir)
-
-    # Save 2D multi-dimensional arrays
-    z_n = Zarr.zcreate(Float64, size(traj.N)...; path = joinpath(zarr_dir, "N"))
-    z_n[:, :] = traj.N
-
-    z_f = Zarr.zcreate(Float64, size(traj.F)...; path = joinpath(zarr_dir, "F"))
-    z_f[:, :] = traj.F
-
-    # Save 1D time series
-    z_sb = Zarr.zcreate(Float64, length(traj.spawning_biomass);
-                        path = joinpath(zarr_dir, "spawning_biomass"))
-    z_sb[:] = traj.spawning_biomass
-
-    z_rec = Zarr.zcreate(Float64, length(traj.recruitment);
-                         path = joinpath(zarr_dir, "recruitment"))
-    z_rec[:] = traj.recruitment
-
-    z_yr = Zarr.zcreate(Int, length(traj.year); path = joinpath(zarr_dir, "year"))
-    z_yr[:] = traj.year
-
-    return zarr_dir
+    return output_path
 end

@@ -20,26 +20,26 @@ md"""
 
 This notebook demonstrates historical stock reconstruction using the **`TethysPop.CohortAnalysis`** submodule.
 
-### Methodological Concept & Analytical Assumptions
-1. **Backward Cohort Recursion**:
-   Reconstructs historical abundances-at-age $N_{a,t}$ and fishing mortalities $F_{a,t}$ backwards through time from catch observations $C_{a,t}$. Cohorts are followed diagonally across the catch matrix:
-   $$N_{a,t} \longrightarrow N_{a+1,t+1}$$
-2. **Pope's Approximation (1972)**:
-   Assumes that natural mortality occurs continuously throughout the year, but total annual fishery catches occur instantaneously at the mid-point of the year ($t + 0.5$):
-   $$N_{a,t} = N_{a+1,t+1} e^{M} + C_{a,t} e^{M/2}$$
-   Instantaneous fishing mortality is solved directly:
-   $$F_{a,t} = \log\left(\frac{N_{a,t}}{N_{a+1,t+1}}\right) - M$$
-3. **Exact Gulland Virtual Population Analysis (1965)**:
-   Relaxes the mid-year pulse assumption by inverting the continuous Baranov catch equation simultaneously with exponential cohort survival:
-   $$N_{a+1,t+1} = N_{a,t} e^{-(F_{a,t} + M)}$$
-   $$\frac{C_{a,t}}{N_{a+1,t+1}} = \frac{F_{a,t}}{F_{a,t} + M} \frac{1 - e^{-(F_{a,t} + M)}}{e^{-(F_{a,t} + M)}}$$
-   $F_{a,t}$ is solved iteratively via Newton-Raphson root finding until convergence ($|f(F)| < 10^{-8}$).
-4. **ADAPT Calibrated VPA (Gavaris 1988)**:
-   In classical VPA, terminal fishing mortality $F_{\text{term}}$ must be arbitrarily specified. The ADAPT framework calibrates terminal abundances $N_{\text{term}}$ by minimizing log-residuals between model numbers and tuning survey indices $I_{a,t}$:
-   $$I_{a,t} = q_a N_{a,t}^{\gamma_a} e^{\epsilon_{a,t}}$$
-   $$\min_{N_{\text{term}}} \sum_{a,t} \left(\log(I_{a,t}) - \log(q_a N_{a,t})\right)^2$$
-5. **Bayesian VPA**:
-   Formulates the ADAPT calibration under a full probabilistic framework in `Turing.jl`, estimating posterior distributions for terminal abundances $N_{\text{term}}$, survey catchabilities $q_a$, and observation variance $\sigma_o^2$.
+### Methodological Concept and Analytical Assumptions
+- **Backward Cohort Recursion**:
+  Reconstructs historical abundances-at-age $N_{a,t}$ and fishing mortalities $F_{a,t}$ backward through time from catch observations $C_{a,t}$. Cohorts are followed diagonally across the catch matrix:
+  $$N_{a,t} \longrightarrow N_{a+1,t+1}$$
+- **Pope's Approximation (1972)**:
+  Assumes that natural mortality acts continuously throughout the year while annual fishery catches occur as a mid-year pulse ($t + 0.5$):
+  $$N_{a,t} = N_{a+1,t+1} e^{M} + C_{a,t} e^{M/2}$$
+  Instantaneous fishing mortality follows directly:
+  $$F_{a,t} = \log\left(\frac{N_{a,t}}{N_{a+1,t+1}}\right) - M$$
+- **Gulland Virtual Population Analysis (1965)**:
+  Relaxes the mid-year pulse assumption by inverting the continuous Baranov catch equation jointly with exponential cohort survival:
+  $$N_{a+1,t+1} = N_{a,t} e^{-(F_{a,t} + M)}$$
+  $$\frac{C_{a,t}}{N_{a+1,t+1}} = \frac{F_{a,t}}{F_{a,t} + M} \frac{1 - e^{-(F_{a,t} + M)}}{e^{-(F_{a,t} + M)}}$$
+  $F_{a,t}$ is solved iteratively via Newton-Raphson root finding until convergence ($|f(F)| < 10^{-8}$).
+- **ADAPT Calibrated VPA (Gavaris 1988)**:
+  Calibrates terminal abundances $N_{\text{term}}$ by minimizing log-residuals between reconstructed numbers and tuning survey indices $I_{a,t}$, profiling catchability analytically as $\log q_a = \overline{\log I_{a,t} - \log N_{a,t}}$:
+  $$I_{a,t} = q_a N_{a,t}^{\gamma_a} e^{\epsilon_{a,t}}$$
+  $$\min_{N_{\text{term}}} \sum_{a,t} \left(\log(I_{a,t}) - \log(q_a N_{a,t})\right)^2$$
+- **Bayesian VPA**:
+  Formulates ADAPT calibration probabilistically in `Turing.jl`, estimating posterior distributions for terminal abundances $N_{\text{term}}$, survey catchabilities $q_a$, and observation variance $\sigma_o^2$.
 
 ### Key References
 - Gulland, J.A. (1965). Estimation of mortality rates. *Annex to Arctic Fisheries Working Group Report*. ICES C.M. 1965, Doc. No. 3.
@@ -47,52 +47,33 @@ This notebook demonstrates historical stock reconstruction using the **`TethysPo
 - Gavaris, S. (1988). An adaptive framework for the estimation of population size. *CAFSAC Res. Doc.* 88/29. 12 p.
 - Megrey, B.A. (1989). Review and comparison of age-structured stock assessment models from theoretical and applied points of view. *Am. Fish. Soc. Symp.*, 6: 8–48.
 
-## Method, assumptions, strengths, weaknesses
-
-**Method.** Catch-at-age in numbers is inverted into abundance and mortality by three
-procedures of increasing rigour, all in `src/cohort_analysis.jl`:
-
-1. Pope's (1972) approximation: `N[a,t] = N[a+1,t+1] * exp(M) + C[a,t] * exp(M/2)`,
-   with `F[a,t] = log(N[a,t]/N[a+1,t+1]) - M`. One backward sweep per year.
-2. Gulland VPA: inverts the Baranov catch equation exactly by Newton-Raphson per cell.
-3. ADAPT: calibrates terminal-year fishing mortality by minimising log-survey residuals,
-   with catchability `q[a]` profiled analytically as
-   `log q[a] = mean( log I[a,t] - log N[a,t] )` over the years where the survey is defined.
+### Assumptions, Strengths, and Weaknesses
 
 **Assumptions**
-- `M` is known and constant (or supplied per age and year).
-- Catch is known without error, and in numbers, not biomass.
-- The plus group is selected as `plus_group_age`; its `F` is assumed constant across
-  years unless `plus_group_f` is given.
-- The backward recursion conditions on the terminal-year `F`, so terminal `F` propagates
-  into every earlier year through the cohort.
-- The survey index maps to the modelled abundance multiplicatively (`I = q N`), with
-  log-scale errors.
+- $M$ is known and constant (or supplied per age and year).
+- Catch is known without error and expressed in numbers, not biomass.
+- The plus group is specified by `plus_group_age`; its fishing mortality is constant across years unless `plus_group_f` is supplied.
+- Backward recursion conditions on terminal-year $F$, which propagates into earlier years along each cohort.
+- Survey indices map multiplicatively to modelled abundance ($I = q N$) with log-scale observation errors.
 
-**Weakness of the plus group.** Because the oldest class accumulates, small errors in the
-terminal `F` are amplified into the plus group and then into adjacent cohorts.
+**Plus-group sensitivity.** Because the oldest class accumulates multiple cohorts, small errors in terminal $F$ amplify into the plus group and adjacent cohorts.
 
 **Strengths**
-- Requires only catch-at-age and `M`, so it works on historical stocks with no survey.
-- Conditional profiling of `q[a]` removes as many nuisance parameters as there are
-  tuned ages, which is cheap and avoids the degeneracy between `q[a]` and `N[a,t]`.
-- Pope's approximation and Gulland VPA bound the answer; divergence between them is a
-  useful diagnostic for mid-year catch timing.
-- `adapt_vpa` reports `converged`, `iterations` and `residual_variance`, so the
-  calibration is auditable rather than a black box.
+- Requires only catch-at-age and $M$, enabling historical reconstruction without a survey.
+- Conditional profiling of $q_a$ removes nuisance catchability parameters and avoids degeneracy between $q_a$ and $N_{a,t}$.
+- Comparing Pope's approximation against Gulland VPA diagnoses departures from mid-year catch timing.
+- `adapt_vpa` reports `converged`, `iterations`, and `residual_variance` for direct convergence auditing.
 
 **Weaknesses**
-- No stock-recruitment function and no feedback from biomass to recruitment, so the
-  terminal-year estimate carries the projection.
-- `M` is assumed exact; systematic bias in `M` maps one-to-one into bias in `F`.
-- Without weight-at-age, `biomass_ssb` is total abundance and must not be read as SSB
-  (see `REVIEW.md` §1.1 item 6); pass `weight_at_age` and `maturity` for a true SSB.
-- With a weak survey the ADAPT objective is nearly flat and `F_term` is weakly identified.
+- No stock-recruitment function or feedback from biomass to recruitment.
+- Systematic bias in assumed $M$ maps directly into bias in estimated $F$.
+- Without `weight_at_age` and `maturity`, `biomass_ssb` equals total abundance rather than spawning stock biomass.
+- With an uninformative survey, the ADAPT objective is flat and terminal $F$ is weakly identified.
 """
 
 # ╔═╡ 30000001-0000-0000-0000-000000000003
 md"""
-## 1. Catch-at-Age Matrix & Terminal Inputs
+## Catch-at-Age Matrix and Terminal Inputs
 """
 
 # ╔═╡ 30000001-0000-0000-0000-000000000004
@@ -121,7 +102,7 @@ end
 
 # ╔═╡ 30000001-0000-0000-0000-000000000005
 md"""
-## 2. Reconstruct Numbers-at-Age via Pope's Cohort Analysis
+## Reconstruct Numbers-at-Age via Pope's Cohort Analysis
 """
 
 # ╔═╡ 30000001-0000-0000-0000-000000000006
@@ -138,7 +119,7 @@ end
 
 # ╔═╡ 30000001-0000-0000-0000-000000000007
 md"""
-## 3. Reconstruct Exact Dynamics via Standard VPA (Newton-Raphson)
+## Reconstruct Dynamics via Standard VPA (Newton-Raphson)
 """
 
 # ╔═╡ 30000001-0000-0000-0000-000000000008
@@ -155,7 +136,7 @@ end
 
 # ╔═╡ 30000001-0000-0000-0000-000000000009
 md"""
-## 4. ADAPT Calibrated VPA & Diagnostics
+## ADAPT Calibrated VPA and Diagnostics
 
 Calibrate terminal abundances using survey tuning index and inspect state trajectory diagnostics:
 """

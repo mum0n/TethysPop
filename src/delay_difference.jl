@@ -5,11 +5,15 @@
 # ------------------------------------------------------------------------------------
 
 """
-Configuration parameters for the Deriso-Schnute delay-difference model:
-- `s::Float64`: Natural annual survival fraction ``s = \\exp(-M)``.
-- `alpha::Float64`: Brody growth intercept parameter ``\\alpha = w_k - \\rho w_{k-1}``.
-- `rho::Float64`: Brody growth slope parameter ``\\rho`` (von Bertalanffy weight growth coefficient).
-- `wk::Float64`: Mean weight at recruitment age ``k`` (entry into the fishable component).
+    DelayDifferenceConfig
+
+Configuration parameters for the Deriso (1980) and Schnute (1985) delay-difference model.
+
+# Fields
+- `s::Float64`: Annual natural survival fraction ``s = \\exp(-M)``.
+- `alpha::Float64`: Ford-Brody somatic growth intercept ``\\alpha = w_k - \\rho w_{k-1}`` [mass].
+- `rho::Float64`: Ford-Brody growth slope coefficient ``\\rho`` [dimensionless].
+- `wk::Float64`: Mean individual body mass at recruitment age ``k`` [mass].
 """
 struct DelayDifferenceConfig
     s::Float64
@@ -19,13 +23,17 @@ struct DelayDifferenceConfig
 end
 
 """
-Result of a forward Deriso-Schnute delay-difference simulation:
-- `years::Vector{Int}`: Simulation years.
-- `biomass::Vector{Float64}`: Exploitable fishable biomass trajectory ``B_t``.
-- `numbers::Vector{Float64}`: Total fishable numbers trajectory ``N_t``.
-- `recruits::Vector{Float64}`: Ingested/realized recruitment in numbers ``R_t``.
-- `recruits_biomass::Vector{Float64}`: Recruitment biomass influx ``w_k \\cdot R_t``.
-- `catches_biomass::Vector{Float64}`: Annual catch in weight ``Y_t``.
+    DelayDifferenceResult
+
+Output container for forward Deriso-Schnute delay-difference simulations.
+
+# Fields
+- `years::Vector{Int}`: Simulation calendar years.
+- `biomass::Vector{Float64}`: Exploitable standing biomass trajectory ``B_t`` [mass].
+- `numbers::Vector{Float64}`: Exploitable numerical abundance trajectory ``N_t``.
+- `recruits::Vector{Float64}`: Annual recruitment influx in numbers ``R_t``.
+- `recruits_biomass::Vector{Float64}`: Recruitment biomass influx ``w_k R_t`` [mass].
+- `catches_biomass::Vector{Float64}`: Annual harvest removals in mass ``Y_t`` [mass].
 """
 struct DelayDifferenceResult
     years::Vector{Int}
@@ -39,19 +47,18 @@ end
 """
     delay_difference_step(bt::Real, nt::Real, yt::Real, rt::Real, cfg::DelayDifferenceConfig) -> Tuple{Float64, Float64}
 
-Single annual forward step of the Deriso-Schnute delay-difference equations:
+Single annual forward step of the Schnute (1985) / Deriso (1980) delay-difference
+equations under Ford–Brody somatic growth ``w_{a+1} = \\alpha + \\rho w_a``:
 
 ```math
 N_{t+1} = s (N_t - C_t) + R_{t+1}
 ```
 
 ```math
-B_{t+1} = s (1 + \\rho) (B_t - Y_t) - s^2 \\rho \\frac{B_{t-1} - Y_{t-1}}{N_{t-1} - C_{t-1}} (N_t - C_t) + w_k R_{t+1}
-```
-or under the equivalent Ford-Brody mean weight formulation:
-```math
 B_{t+1} = s \\alpha (N_t - C_t) + s \\rho (B_t - Y_t) + w_k R_{t+1}
 ```
+
+where ``C_t = Y_t / (B_t / N_t)`` assumes uniform selectivity across recruited ages.
 
 # Inputs
 - `bt`: Current exploitable biomass ``B_t``.
@@ -222,10 +229,11 @@ defaults to `cfg.s`, the baseline survival from the configuration.
     rho = cfg.rho
     wk = cfg.wk
 
-    # Latent state trajectories
-    b = Vector{Real}(undef, ny)
-    n = Vector{Real}(undef, ny)
-    log_b_next = Vector{Real}(undef, ny - 1)
+    # Latent state trajectories (AD-safe concrete element type)
+    T = promote_type(typeof(s), typeof(b0), typeof(q), typeof(sigma), typeof(obs_sd), Float64)
+    b = Vector{T}(undef, ny)
+    n = Vector{T}(undef, ny)
+    log_b_next = Vector{T}(undef, ny - 1)
 
     b[1] = b0
     n[1] = b0 / wk
@@ -234,18 +242,19 @@ defaults to `cfg.s`, the baseline survival from the configuration.
         yt = catches_biomass[t]
         rt = recruits[t + 1]
 
-        b_esc = max(1e-4, b[t] - yt)
+        b_esc = max(mu_floor, b[t] - yt)
         mean_w = n[t] > 0.0 ? b[t] / n[t] : wk
         ct = mean_w > 0.0 ? yt / mean_w : 0.0
-        n_esc = max(1e-4, n[t] - ct)
+        n_esc = max(mu_floor, n[t] - ct)
         exp_n = s * n_esc + rt
         exp_b = s * alpha * n_esc + s * rho * b_esc + wk * rt
 
         # Process model with stochastic lognormal deviations around the deterministic
-        # expectation defined once in `delay_difference_step`.
-        log_b_next[t] ~ Normal(log(max(1e-4, exp_b)), sigma)
+        # expectation; scale numbers proportionally to preserve implied mean body weight.
+        exp_b_safe = max(mu_floor, exp_b)
+        log_b_next[t] ~ Normal(log(exp_b_safe), sigma)
         b[t + 1] = exp(log_b_next[t])
-        n[t + 1] = max(1e-4, exp_n)
+        n[t + 1] = max(mu_floor, exp_n * (b[t + 1] / exp_b_safe))
     end
 
     # Observation model for survey index
@@ -253,7 +262,7 @@ defaults to `cfg.s`, the baseline survival from the configuration.
         s_val = obs_survey[t]
         if !ismissing(s_val) && isfinite(s_val) && s_val > 0.0
             s_pred = q * b[t]
-            obs_survey[t] ~ LogNormal(log(max(1e-4, s_pred)), obs_sd)
+            obs_survey[t] ~ LogNormal(log(max(mu_floor, s_pred)), obs_sd)
         end
     end
 

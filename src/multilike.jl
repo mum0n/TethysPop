@@ -26,7 +26,21 @@ struct LikelihoodSpec
 end
 
 """
-    LikelihoodSpec(name, type, data, predicted; weight=1.0) -> LikelihoodSpec
+    LikelihoodSpec(name, type, data, predicted; weight = 1.0) -> LikelihoodSpec
+
+Constructs a weighted [`LikelihoodSpec`](@ref) pairing observed data and predicted values
+with a named error distribution (`:normal`, `:lognormal`, `:multinomial`,
+`:dirichlet_multinomial`, or `:poisson`).
+
+# Inputs
+- `name`: Component label string.
+- `type`: Likelihood family symbol.
+- `data`: Observed data vector.
+- `predicted`: Model-predicted vector.
+- `weight`: Positive scalar multiplier in the combined objective (default `1.0`).
+
+# Outputs
+- [`LikelihoodSpec`](@ref).
 """
 function LikelihoodSpec(name::AbstractString, type::Symbol, data, predicted; weight::Real = 1.0)
     return LikelihoodSpec(String(name), type, Float64(weight), data, predicted)
@@ -43,9 +57,9 @@ function evaluate_likelihood(spec::LikelihoodSpec)
     w = spec.weight
 
     if spec.type == :normal
-        # Normal NLL: sum of squared residuals
+        # Normal NLL: 0.5 * sum of squared residuals
         resid = Float64.(d) .- Float64.(p)
-        nll = 0.5 * sum(resid .^ 2) / (length(resid) > 0 ? length(resid) : 1)
+        nll = 0.5 * sum(resid .^ 2)
         return w * nll
     elseif spec.type == :lognormal
         # Lognormal NLL
@@ -195,7 +209,7 @@ Usable with MCMC (NUTS), VI (AdvancedVI), MAP (Optim), or ML via InferenceBridge
 @model function bayesian_multi_series(obs_series::Vector, pred_series::Vector,
                                       types::Vector{Symbol};
                                       weights::Vector{<:Real} = ones(length(obs_series)),
-                                      names::Vector{<:AbstractString} = ["series_\$i" for i in 1:length(obs_series)])
+                                      names::Vector{<:AbstractString} = ["series_$i" for i in 1:length(obs_series)])
     n = length(obs_series)
     length(pred_series) == n || error("obs and pred must have same length.")
     length(types) == n || error("types must have same length.")
@@ -210,41 +224,39 @@ Usable with MCMC (NUTS), VI (AdvancedVI), MAP (Optim), or ML via InferenceBridge
 
         if t == :normal
             for j in eachindex(d)
-                d[j] ~ Normal(p[j], obs_sd)
+                @addlogprob!(w * logpdf(Normal(p[j], obs_sd), d[j]))
             end
         elseif t == :lognormal
             for j in eachindex(d)
                 if d[j] > 0 && p[j] > 0
-                    d[j] ~ LogNormal(log(p[j]), obs_sd)
+                    @addlogprob!(w * logpdf(LogNormal(log(p[j]), obs_sd), d[j]))
                 end
             end
         elseif t == :multinomial
-            po = sum(d)
+            d_counts = Int.(round.(d))
+            n_tot = sum(d_counts)
             pp = sum(p)
-            if po > 0 && pp > 0
-                n_tot = Int(round(po))
+            if n_tot > 0 && pp > 0
                 pred_norm = p ./ pp
-                d_counts = Int.(round.(d))
-                d_counts ~ Multinomial(n_tot, pred_norm)
+                @addlogprob!(w * logpdf(Multinomial(n_tot, pred_norm), d_counts))
             end
         elseif t == :dirichlet_multinomial
-            po = sum(d)
+            d_counts = Int.(round.(d))
+            n_tot = sum(d_counts)
             pp = sum(p)
-            if po > 0 && pp > 0
-                n_tot = Int(round(po))
+            if n_tot > 0 && pp > 0
                 pred_norm = p ./ pp
                 alpha = n_tot .* pred_norm
-                d_counts = Int.(round.(d))
-                d_counts ~ DirichletMultinomial(n_tot, alpha)
+                @addlogprob!(w * logpdf(DirichletMultinomial(n_tot, alpha), d_counts))
             end
         elseif t == :poisson
             for j in eachindex(d)
                 if p[j] > 0
-                    d[j] ~ Poisson(p[j])
+                    @addlogprob!(w * logpdf(Poisson(p[j]), Int(round(d[j]))))
                 end
             end
         else
-            error("Unknown likelihood type: \$t")
+            error("Unknown likelihood type: $t")
         end
     end
 

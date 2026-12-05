@@ -56,24 +56,27 @@ end
 """
     SizeStructuredModel
 
-Container for a size-structured stock assessment model.
+Container for a size-structured stock assessment model with optional sex-specific
+schedules.
 
 # Fields
-- `n_size::Int`: Number of size classes.
-- `size_classes::Vector{SizeClass}`: Size class definitions.
-- `growth::GrowthParameters`: von Bertalanffy growth parameters.
-- `n_years::Int`: Number of years.
-- `n_fleets::Int`: Number of fishing fleets.
-- `n_surveys::Int`: Number of survey series.
-- `m::Float64`: Natural mortality rate.
-- `m_size::Vector{Float64}`: Size-specific natural mortality (optional).
-- `w_at_size::Vector{Float64}`: Weight at size (midpoint).
-- `mat_at_size::Vector{Float64}`: Maturity at size.
-- `fec_at_size::Vector{Float64}`: Fecundity at size.
-- `size_weights::Matrix{Float64}`: Weighting factor per size group (default 1.0), for factors unrelated to size selectivity (e.g., habitat differences).
-- `sel_params::Matrix{Float64}`: Catch selectivity parameters (n_fleets x n_sel_params).
-- `survey_sel_params::Matrix{Float64}`: Survey selectivity parameters (n_surveys x n_sel_params).
-- `q::Vector{Float64}`: Survey catchabilities.
+- `n_size::Int`: Number of discrete size classes.
+- `n_sexes::Int`: Number of sex classes (default `1`).
+- `size_classes::Vector{SizeClass}`: Size bin definitions.
+- `growth::GrowthParameters`: von Bertalanffy somatic growth parameters.
+- `n_years::Int`: Number of assessment years.
+- `n_fleets::Int`: Number of commercial fishing fleets.
+- `n_surveys::Int`: Number of fishery-independent survey series.
+- `m::Float64`: Baseline scalar natural mortality rate [``\\mathrm{yr}^{-1}``].
+- `m_size::Matrix{Float64}`: Natural mortality by sex and size (`n_sexes × n_size`).
+- `w_at_size::Matrix{Float64}`: Individual body weight by sex and size (`n_sexes × n_size`).
+- `mat_at_size::Matrix{Float64}`: Maturity ogives by sex and size (`n_sexes × n_size`).
+- `fec_at_size::Matrix{Float64}`: Fecundity schedule by sex and size (`n_sexes × n_size`).
+- `size_weights::Matrix{Float64}`: Per-size weighting multipliers (`n_sexes × n_size`).
+- `sel_params::Matrix{Float64}`: Fleet catch selectivity parameters (`n_fleets × n_sel_params`).
+- `survey_sel_params::Array{Float64, 3}`: Sex-specific survey selectivity parameters
+  (`n_surveys × n_sexes × survey_n_sel_params`).
+- `q::Vector{Float64}`: Survey catchability scalars (`n_surveys`).
 """
 struct SizeStructuredModel
     n_size::Int
@@ -84,14 +87,14 @@ struct SizeStructuredModel
     n_fleets::Int
     n_surveys::Int
     m::Float64
-    m_size::Matrix{Float64}          # (n_sexes x n_size)
-    w_at_size::Matrix{Float64}       # (n_sexes x n_size)
-    mat_at_size::Matrix{Float64}     # (n_sexes x n_size) — sex-specific maturity oogives
-    fec_at_size::Matrix{Float64}     # (n_sexes x n_size)
-    size_weights::Matrix{Float64}     # (n_sexes x n_size) — weighting factor per size group (default 1.0)
-    sel_params::Matrix{Float64}      # (n_fleets x n_sel_params) — catch selectivity
-    survey_sel_params::Array{Float64,3}  # (n_surveys x n_sexes x n_sel_params) — sex-specific survey selectivity
-    q::Vector{Float64}              # (n_surveys)
+    m_size::Matrix{Float64}              # (n_sexes x n_size)
+    w_at_size::Matrix{Float64}           # (n_sexes x n_size)
+    mat_at_size::Matrix{Float64}         # (n_sexes x n_size) sex-specific maturity ogives
+    fec_at_size::Matrix{Float64}         # (n_sexes x n_size)
+    size_weights::Matrix{Float64}        # (n_sexes x n_size) per-size weighting multipliers
+    sel_params::Matrix{Float64}          # (n_fleets x n_sel_params) catch selectivity
+    survey_sel_params::Array{Float64, 3} # (n_surveys x n_sexes x n_sel_params)
+    q::Vector{Float64}                   # (n_surveys)
 end
 
 """
@@ -141,19 +144,14 @@ function size_transition_matrix(growth::GrowthParameters, size_classes::Vector{S
     midpoints = [sc.midpoint for sc in size_classes]
 
     for j in 1:n
-        # Expected size next year for an individual currently at midpoint j
-        # Use inverse von Bertalanffy: find age at current size, add dt, get new size
         Lj = size_classes[j].midpoint
-        # age at current size: a = t0 - log(1 - L/Linf) / k
         if Lj >= growth.linf
-            # Already at asymptotic size; stay
-            G[n, j] = 1.0
+            # Already at or above asymptotic length: remain in current size class
+            G[j, j] = 1.0
             continue
         end
-        age_j = growth.t0 - log(1.0 - Lj / growth.linf) / growth.k
-        age_next = age_j + dt
-        L_next = von_bertalanffy_length(age_next, growth)
-        L_next = min(L_next, growth.linf * 0.99)
+        # Exact von Bertalanffy increment over dt: L(t + dt) = Linf - (Linf - Lj) * exp(-k * dt)
+        L_next = growth.linf - (growth.linf - Lj) * exp(-growth.k * dt)
 
         # Growth increment std
         sd_growth = growth.cv * (growth.linf - Lj)
@@ -209,13 +207,16 @@ function size_selectivity(size_midpoints::AbstractVector{<:Real},
         end
     elseif type == :double_normal
         length(params) >= 4 || error("Double-normal requires [peak, asc_sd, desc_sd, plateau].")
-        peak, asc_sd, desc_sd, plateau = params[1], params[2], params[3], params[4]
+        peak, asc_sd, desc_sd, plateau = params[1], params[2], params[3], max(0.0, params[4])
+        peak_end = peak + plateau
         for i in 1:n
             x = size_midpoints[i]
-            if x <= peak
+            if x < peak
                 sel[i] = exp(-0.5 * ((x - peak) / asc_sd)^2)
+            elseif x <= peak_end
+                sel[i] = 1.0
             else
-                sel[i] = exp(-0.5 * ((x - peak) / desc_sd)^2) * plateau
+                sel[i] = exp(-0.5 * ((x - peak_end) / desc_sd)^2)
             end
         end
     else
@@ -225,7 +226,24 @@ function size_selectivity(size_midpoints::AbstractVector{<:Real},
 end
 
 """
-    SizeStructuredModel constructor from parameters.
+    SizeStructuredModel(size_classes, growth, n_years, n_fleets, n_surveys;
+                        n_sexes = 1, m = 0.2, ...) -> SizeStructuredModel
+
+Constructs a [`SizeStructuredModel`](@ref) from discrete size bins, von Bertalanffy
+growth parameters, and optional sex- and size-specific biological schedules. One-dimensional
+schedule inputs are broadcast across `n_sexes`; omitted schedules default to allometric
+cubic weight, knife-edge maturity above 20 length units, and unit size weights.
+
+# Inputs
+- `size_classes`: Vector of [`SizeClass`](@ref) bins.
+- `growth`: [`GrowthParameters`](@ref) specifying von Bertalanffy growth.
+- `n_years`, `n_fleets`, `n_surveys`: Model temporal and observation dimensions.
+- `n_sexes`, `m`, `m_size`, `w_at_size`, `mat_at_size`, `fec_at_size`, `size_weights`,
+  `n_sel_params`, `survey_n_sel_params`, `q`, `survey_sel_params`, `catch_sel_params`:
+  Optional life-history and selectivity overrides.
+
+# Outputs
+- Configured [`SizeStructuredModel`](@ref).
 """
 function SizeStructuredModel(size_classes::Vector{SizeClass},
                              growth::GrowthParameters,

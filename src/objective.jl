@@ -29,20 +29,31 @@ struct ObjectiveComponents{T}
 end
 
 """
-    objective_function(model, x, ctx=PhaseContext(model.layout.max_phase, true)) -> (f, details)
+    objective_function(model, x, ctx = PhaseContext(model.layout.max_phase, true)) -> (f, details)
 
-Evaluate the integrated statistical catch-at-age objective function given the full
-parameter vector `x` and phase context `ctx`.
+Evaluates the integrated statistical catch-at-age negative log-posterior objective
+function at parameter vector `x` under estimation phase context `ctx`.
 
-Negative log-likelihoods and penalties evaluated:
-1. Catch observations: normal error on log catch residuals `log(obs_ct) - log(ct)`.
-2. Survey relative abundance indices: normal error on centred residuals `ε`.
-3. Age compositions: multivariate logistic or multinomial with bin pooling.
-4. Stock-recruitment residuals: normal error on `δ_t` with std `τ = (1-ρ)/ϑ`.
-5. Selectivity penalties: 2nd difference curvature and dome-shaped penalties.
-6. Selectivity zero-mean constraints for non-parametric and spline options.
-7. Priors on leading parameters θ and survey catchabilities q.
-8. Regularisation penalties on mean log F, recruitment deviations, and M random walks.
+Components included in `f`:
+- Catch observations: normal negative log-likelihood on log-catch residuals `log(obs_ct) - log(ct)`.
+- Survey abundance indices: normal negative log-likelihood on centered log-index residuals `ε`.
+- Age compositions: concentrated multivariate logistic (`dmvlogistic`) or pooled multinomial
+  (`dmultinom_pooled`) likelihood.
+- Stock-recruitment residuals: normal negative log-likelihood on `δ_t` with standard
+  deviation `τ = (1 - ρ) / ϑ`.
+- Selectivity regularization: second-difference curvature penalties, dome-shape penalties,
+  and zero-mean constraints for spline and non-parametric selectivity forms.
+- Priors on leading parameters `θ` and survey catchabilities `q`.
+- Regularization penalties on mean log fishing mortality, recruitment deviations, and
+  natural mortality spline nodes.
+
+# Inputs
+- `model`: [`StockModel`](@ref) instance.
+- `x`: Full parameter vector of length `model.layout.n`.
+- `ctx`: [`PhaseContext`](@ref) controlling active parameters and phase-dependent weights.
+
+# Outputs
+- `(f_total, details)`: Scalar total negative log-posterior and [`ObjectiveComponents`](@ref).
 """
 function objective_function(m::StockModel, x::AbstractVector{T}, ctx::PhaseContext) where {T}
     p = unpack(m.layout, x)
@@ -58,7 +69,7 @@ function objective_function(m::StockModel, x::AbstractVector{T}, ctx::PhaseConte
     ng = ngear(m)
     misc = m.control.misc
 
-    # 1. Catch negative log-likelihood (by gear)
+    # Catch negative log-likelihood (by gear)
     sig_c = ctx.last_phase ? misc.sig_c_last : misc.sig_c_early
     nll_catch = zeros(T, ng)
     if is_active(m.layout.log_ft_pars.phase[1], ctx)
@@ -71,14 +82,14 @@ function objective_function(m::StockModel, x::AbstractVector{T}, ctx::PhaseConte
         end
     end
 
-    # 2. Survey abundance index negative log-likelihood
+    # Survey abundance index negative log-likelihood
     nll_survey = zeros(T, length(m.data.surveys))
     for (k, s) in enumerate(m.data.surveys)
         sig_k = (lead.rho / lead.varphi) ./ s.weight[m.survey_rows[k]]
         nll_survey[k] = dnorm(surv.epsilon[k], sig_k)
     end
 
-    # 3. Age-composition likelihood
+    # Age-composition likelihood
     nll_agecomp = zeros(T, length(m.data.agecomps))
     age_tau2 = zeros(Float64, length(m.data.agecomps))
     A_nu = Vector{Matrix{T}}(undef, length(m.data.agecomps))
@@ -99,13 +110,13 @@ function objective_function(m::StockModel, x::AbstractVector{T}, ctx::PhaseConte
         end
     end
 
-    # 4. Stock-recruitment relationship
+    # Stock-recruitment relationship
     nll_rec = zero(T)
     if is_active(m.layout.theta.phase[1], ctx)
         nll_rec = dnorm(sr.delta, lead.tau)
     end
 
-    # 5. Selectivity smoothness and dome penalties
+    # Selectivity smoothness and dome penalties
     nll_sel_diff2 = zeros(T, ng)
     nll_sel_dome = zeros(T, ng)
     for k in 1:ng
@@ -126,7 +137,7 @@ function objective_function(m::StockModel, x::AbstractVector{T}, ctx::PhaseConte
         end
     end
 
-    # 6. Zero-mean penalties for selectivity parameters
+    # Zero-mean penalties for selectivity parameters
     pen_sel_zero_mean = zeros(T, ng)
     w_zero = m.control.penalties.sel_zero_mean_weight
     for k in 1:ng
@@ -147,7 +158,7 @@ function objective_function(m::StockModel, x::AbstractVector{T}, ctx::PhaseConte
         end
     end
 
-    # 7. Priors for parameters from control file
+    # Priors for parameters from control file
     priors_theta = zeros(T, 7)
     tc = m.control.theta_control
     for i in 1:7
@@ -180,7 +191,7 @@ function objective_function(m::StockModel, x::AbstractVector{T}, ctx::PhaseConte
         end
     end
 
-    # 8. Regularisation penalties
+    # Regularisation penalties
     pen_fbar = zero(T)
     if !isempty(p.log_ft_pars)
         log_fbar = sum(p.log_ft_pars) / length(p.log_ft_pars)

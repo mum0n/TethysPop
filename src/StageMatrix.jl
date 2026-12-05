@@ -147,7 +147,7 @@ function build_projection_matrix(cfg::StageMatrixConfig)
     A = zeros(Float64, n, n)
     A[1, :] .= cfg.fertility
     for k in 1:n
-        A[k, k] = cfg.survival[k] * cfg.retention[k]
+        A[k, k] += cfg.survival[k] * cfg.retention[k]
         if k < n
             A[k + 1, k] = cfg.survival[k] * cfg.transition[k]
         end
@@ -234,8 +234,8 @@ R_0 = \\mathbf{f}^{T}\\phi
 ```
 
 accumulates fertility over that residency. For a classical Leslie matrix this reduces to
-the familiar ``\\sum_j f_j \\prod_{i<j} s_i``. With stage retention, ``\\phi`` correctly
-counts time spent in a stage over multiple steps.
+``\\sum_j f_j \\prod_{i<j} s_i``. With stage retention, ``\\phi`` accounts for
+residence across multiple steps within a stage.
 """
 function net_reproductive_rate(A::AbstractMatrix)
     n = size(A, 1)
@@ -274,9 +274,8 @@ asymptotic fraction of the population in each stage.
 function stable_stage_distribution(A::AbstractMatrix)
     lambda = _dominant_eigenvalue(A)
     F = eigen(A)
-    # Pick the eigenvector whose eigenvalue matches the dominant one. `argmin` on the
-    # absolute difference is required: `argmax` would select the least-matching vector.
-    i = argmin(abs.(real.(F.values) .- lambda))
+    # Pick the eigenvector whose eigenvalue matches the dominant one.
+    i = argmin(abs.(F.values .- lambda))
     v = real.(F.vectors[:, i])
     v .= abs.(v)
     v ./= sum(v)
@@ -299,7 +298,7 @@ function reproductive_value(A::AbstractMatrix)
     # Left eigenvectors of A are the eigenvectors of A' = adjoint(A), conjugated and
     # transposed back. LinearAlgebra.eigen supplies these directly.
     FL = eigen(adjoint(A))
-    j = argmin(abs.(real.(FL.values) .- lambda))
+    j = argmin(abs.(FL.values .- lambda))
     w = real.(conj.(FL.vectors[:, j]))
 
     # Normalise so v' w = 1 with v the stable stage distribution (Caswell 2001, ch. 5),
@@ -381,9 +380,8 @@ Bayesian Lefkovitch stage-classified projection model in `Turing.jl`.
 - `catchability`: survey catchability per stage.
 - `n_stages`, `n_years`: dimensions.
 - `survey_type`: `:vulnerable` for a total vulnerable-biomass index, `:spawning` for a
-  maturity-weighted (spawning biomass) index. This decides which stage weights the
-  observation model applies, so `maturity` is used whenever the index is spawning
-  biomass rather than being a silently ignored argument.
+  maturity-weighted (spawning biomass) index. Selects the stage weighting applied in
+  the observation model.
 """
 @model function bayesian_stage_matrix_model(survey_index::AbstractVector,
                                             stage_biomass::AbstractVector,
@@ -415,7 +413,7 @@ Bayesian Lefkovitch stage-classified projection model in `Turing.jl`.
 
     # --- priors on the life-history parameters --------------------------------
     # fertility: positive, log-linked
-    log_fertility ~ filldist(LogNormal(0.0, 1.0), n_stages)
+    log_fertility ~ filldist(Normal(prior_fertility_mu, prior_fertility_sd), n_stages)
     fert = exp.(log_fertility)
     # survival, retention and advancement: unit probabilities
     p_surv ~ filldist(Normal(prior_survival_mu, prior_survival_sd), n_stages)
@@ -430,55 +428,40 @@ Bayesian Lefkovitch stage-classified projection model in `Turing.jl`.
     obs_sd ~ truncated(Normal(prior_obs_sd, prior_obs_sd_sd), obs_sd_lower, obs_sd_upper)
 
     # --- build the projection matrix the same way the deterministic code does ----
-    # The matrix element type follows the sampling types so that automatic
-    # differentiation through the matrix product is preserved.
     El = promote_type(eltype(fert), eltype(survival), Float64)
     A = Matrix{El}(undef, n_stages, n_stages)
     fill!(A, zero(El))
     A[1, :] = fert'
     for k in 1:n_stages
-        A[k, k] = survival[k] * retention[k]
+        A[k, k] += survival[k] * retention[k]
         if k < n_stages
             A[k + 1, k] = survival[k] * adv[k]
         end
     end
 
     # --- state-space recursion --------------------------------------------------
-    # The state type follows the sampling types so differentiation is preserved.
-    ElS = promote_type(eltype(stage_biomass), eltype(A))
+    ElS = promote_type(eltype(stage_biomass), eltype(A), typeof(proc_sd), typeof(obs_sd))
     N = Matrix{ElS}(undef, n_stages, n_years + 1)
     for k in 1:n_stages
         N[k, 1] = stage_biomass[k]
     end
 
-    # Each time step gets its own slice of `log_actual`, so no variable is
-    # re-declared inside the loop.
     log_actual = Matrix{ElS}(undef, n_stages, n_years)
     for t in 1:n_years
         expected = A * N[:, t]
-        log_expected = log.(expected)
+        log_expected = log.(max.(expected, 1.0e-12))
         proc = (proc_sd_scale * proc_sd)^2
         log_actual[:, t] ~ MvNormal(Vector(log_expected), proc * I)
         @views N[:, t + 1] = exp.(log_actual[:, t])
     end
 
     # --- observation model ------------------------------------------------------
-    # The observation scale must be strictly positive; the linker unconstrained space
-    # can supply negative values during a line search, which LogNormal rejects.
-    # `_logistic` maps any real input onto (0, 1) without a branch, so the scale is
-    # finite and positive for every sampled `obs_sd`.
-    scale_obs = 0.010 .+ 0.490 .* _logistic(obs_sd)
-    # Stage weights applied to the observed quantity: a vulnerable-biomass index uses
-    # `weight_per_ind`, a spawning-biomass index weights it by `maturity`.
     obs_weight = survey_type === :spawning ? weight_per_ind .* maturity : weight_per_ind
     for i in 1:(n_years + 1)
         obs = survey_index[i]
         if !ismissing(obs) && isfinite(obs) && obs > 0.0
-            # μ is the expected index. The log of a possibly non-positive or non-finite
-            # mean is avoided by taking the absolute value plus a small floor, which
-            # keeps the term finite and differentiable for every sampled state.
             mu = sum(N[:, i] .* obs_weight .* catchability)
-            survey_index[i] ~ LogNormal(log(abs(mu) + 1.0e-9), scale_obs)
+            survey_index[i] ~ LogNormal(log(abs(mu) + 1.0e-9), obs_sd)
         end
     end
 

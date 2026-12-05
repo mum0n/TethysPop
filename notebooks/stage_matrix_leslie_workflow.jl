@@ -43,8 +43,8 @@ demographic analysis, the Bayesian model, and every representation in
 - The demographic analysis (dominant eigenvalue, stable stage distribution, reproductive
   value, net reproductive rate, generation time, elasticities) is closed-form and needs
   no estimation.
-- Elasticities identify which matrix element actually drives population growth, which is
-  the actionable output.
+- Elasticities identify which matrix elements have the largest proportional influence on
+  population growth rate `lambda`.
 - Very few parameters, so it works on data-poor species.
 
 ### Weaknesses
@@ -56,7 +56,7 @@ demographic analysis, the Bayesian model, and every representation in
 
 # ╔═╡ 20000002-0000-0000-0000-000000000002
 md"""
-## 1. Configuration and Parameters
+## Configuration and Parameters
 
 Every parameter is read from `data/stage_matrix/config.toml`. There is no default in the
 code: a missing key raises rather than silently substituting a value.
@@ -83,7 +83,7 @@ end
 
 # ╔═╡ 30000005-0000-0000-0000-000000000005
 md"""
-## 2. The Projection Matrix
+## The Projection Matrix
 
 `build_projection_matrix` assembles the Lefkovitch matrix. The first row is reproduction
 into the youngest stage, the diagonal is retention, and the sub-diagonal is advancement.
@@ -100,7 +100,7 @@ end
 
 # ╔═╡ 30000007-0000-0000-0000-000000000007
 md"""
-## 3. Deterministic Projection
+## Deterministic Projection
 
 `project_stage_matrix` steps the population forward and reports the matrix used.
 Trajectories are per time step, and the growth rate is the dominant eigenvalue.
@@ -119,7 +119,7 @@ end
 
 # ╔═╡ 30000009-0000-0000-0000-000000000009
 md"""
-## 4. Demographic Analysis
+## Demographic Analysis
 
 Growth rate, stable stage distribution, reproductive value, net reproductive rate and
 generation time, all from `LinearAlgebra.eigen`.
@@ -143,7 +143,7 @@ end
 
 # ╔═╡ 30000011-0000-0000-0000-000000000011
 md"""
-## 5. Elasticities
+## Elasticities
 
 Sensitivity of `lambda` to each matrix element. These sum to 1 and identify which element
 drives growth.
@@ -159,7 +159,7 @@ end
 
 # ╔═╡ 30000013-0000-0000-0000-000000000013
 md"""
-## 6. Bayesian Estimation
+## Bayesian Estimation
 
 The same matrix, sampled with priors on survival, retention, advancement and fertility.
 Switch of engine is a single keyword: `estimate(model, x0; method = :map | :mcmc | :vi)`.
@@ -200,7 +200,7 @@ end
 
 # ╔═╡ 30000017-0000-0000-0000-000000000017
 md"""
-## 7. Uncertainty Propagation Through the Simulation Engine
+## Uncertainty Propagation Through the Simulation Engine
 
 The deterministic matrix is a point estimate. The projection layer takes parameters from
 any model as point estimates **or** as a saved posterior ensemble, and each step selects
@@ -233,7 +233,7 @@ end
 
 # ╔═╡ 30000020-0000-0000-0000-000000000020
 md"""
-## 8. Stochastic Representations
+## Stochastic Representations
 
 Two interchangeable representations of the same matrix: an agent-based one where each
 stage is an agent with per-agent binomial transitions, and a reaction network compiled
@@ -281,7 +281,7 @@ end
 
 # ╔═╡ 30000025-0000-0000-0000-000000000025
 md"""
-## 9. Summary of Findings
+## Summary of Findings
 
 - The Lefkovitch matrix is built once and consumed by the deterministic projection, the
   demographic analysis, the Bayesian model, and both stochastic representations.
@@ -290,7 +290,7 @@ md"""
 - Elasticities identify which matrix element drives growth.
 - The deterministic matrix is a point estimate; posterior ensembles are carried by the
   projection layer, which selects a whole joint draw at each step.
-""
+"""
 
 # ╔═╡ Cell order:
 # ╠═20000001-0000-0000-0000-000000000001

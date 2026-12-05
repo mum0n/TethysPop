@@ -5,13 +5,13 @@
 """
     TethysPop.StatisticalCatchAtAge
 
-Core statistical catch-at-age forward simulation and estimation framework:
-- Parameter layout, bounded transformations, and estimation phases.
-- Baranov multi-fleet catch equations, age compositions, and survey indexing.
-- Multi-gear MSY equilibrium reference points and Baranov fishing mortality solver.
-- Phased ForwardDiff AD optimization via L-BFGS.
-- Decision tables, projections, and simulation engine.
-- High-performance storage export (Apache Parquet and chunked Zarr).
+Age-structured statistical catch-at-age forward simulation and estimation framework:
+- Parameter layout, bounded transformations, and sequential estimation phases.
+- Multi-fleet Baranov catch equations, age-composition likelihoods, and survey indices.
+- Multi-gear MSY equilibrium reference points and Baranov fishing mortality inversion.
+- Phased `ForwardDiff.jl` automatic differentiation optimization via L-BFGS.
+- Probabilistic decision tables, forward projections, and simulation testing.
+- Columnar and multidimensional array persistence (Apache Parquet and Zarr).
 """
 module StatisticalCatchAtAge
 
@@ -23,6 +23,7 @@ using SpecialFunctions
 using ForwardDiff
 using Optim
 using TOML
+using DataFrames
 using Distributions
 using Turing
 using Interpolations
