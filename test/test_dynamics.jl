@@ -131,6 +131,8 @@ using Random
     @test ref.bmsy == 50.0
     @test ref.msy == 10.0
     @test ref.fmsy == 0.2
+    @test ref.umsy ≈ 1.0 - exp(-r_true / 2)
+    @test ref.u_harvest ≈ ref.msy / ref.bmsy
 
     b_log = bayesian_logistic_discrete(removals, res.survey_pred)
     s_log = rand(b_log)

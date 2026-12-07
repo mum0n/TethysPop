@@ -160,15 +160,21 @@ points:
 B_{\\mathrm{MSY}} = \\frac{K}{2}, \\quad
 \\mathrm{MSY} = \\frac{r K}{4}, \\quad
 F_{\\mathrm{MSY}} = \\frac{r}{2}, \\quad
-U_{\\mathrm{MSY}} = \\frac{\\mathrm{MSY}}{B_{\\mathrm{MSY}}} = \\frac{r}{2}
+U_{\\mathrm{MSY}} = 1 - \\exp(-F_{\\mathrm{MSY}})
 ```
+
+Two exploitation fractions are reported. ``U_{\\mathrm{MSY}} = 1 - \\exp(-F_{\\mathrm{MSY}})``
+is the fraction of a cohort taken over a year under the instantaneous rate
+``F_{\\mathrm{MSY}}``. ``u_{\\mathrm{harvest}} = \\mathrm{MSY}/B_{\\mathrm{MSY}} = F_{\\mathrm{MSY}}``
+is the equilibrium catch-to-biomass fraction of the discrete map, because at
+equilibrium the annual removal equals surplus production.
 
 # Inputs
 - `r`: Intrinsic specific growth rate ``r > 0`` [``\\mathrm{yr}^{-1}``].
 - `k`: Carrying capacity ``K > 0`` [mass].
 
 # Outputs
-- `NamedTuple` with fields `(bmsy, msy, fmsy, umsy)`.
+- `NamedTuple` with fields `(bmsy, msy, fmsy, umsy, u_harvest)`.
 """
 function logistic_msy_reference_points(r::Real, k::Real)
     r > 0 || error("r must be strictly positive.")
@@ -176,8 +182,10 @@ function logistic_msy_reference_points(r::Real, k::Real)
     bmsy = 0.5 * k
     msy = 0.25 * r * k
     fmsy = 0.5 * r
-    umsy = 0.5 * r
-    return (bmsy = bmsy, msy = msy, fmsy = fmsy, umsy = umsy)
+    umsy = 1.0 - exp(-fmsy)
+    u_harvest = msy / bmsy
+    return (bmsy = bmsy, msy = msy, fmsy = fmsy, umsy = umsy,
+            u_harvest = u_harvest)
 end
 
 """

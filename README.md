@@ -72,33 +72,9 @@ write_parquet("silverhake/trajectories.parquet", model, result.x)
 write_zarr("silverhake/state.zarr", model, result.x)
 ```
 
-## Pluto Workflows
+## Documentation and R Port
 
-Interactive workflow notebooks are maintained in [notebooks/](notebooks/):
+The consolidated mathematical and implementation reference is [TethysPop.md](TethysPop.md).
+An R port of the core methods lives in [R/](R/); its loader is `R/TethysPop.R` and its
+coverage notes are in `R/README.md`.
 
-- **Silver Hake Assessment**: [`notebooks/StatisticalCatchAtAge_silver_hake_workflow.jl`](notebooks/StatisticalCatchAtAge_silver_hake_workflow.jl)
-  Multi-gear age-structured synthesis with phased automatic differentiation and forward projections.
-- **Cusk Assessment**: [`notebooks/StatisticalCatchAtAge_cusk_workflow.jl`](notebooks/StatisticalCatchAtAge_cusk_workflow.jl)
-  Four-fleet model with time-varying catchability random walks and Baranov equilibrium reference points.
-- **Biomass Dynamics (Discrete)**: [`notebooks/biomass_dynamics_workflow.jl`](notebooks/biomass_dynamics_workflow.jl)
-  Scotian Shelf snow crab biomass data ingestion, discrete Schaefer surplus production simulations, and equilibrium reference points.
-- **Biomass Dynamics (Continuous)**: [`notebooks/biomass_dynamics_continuous_workflow.jl`](notebooks/biomass_dynamics_continuous_workflow.jl)
-  Continuous-time logistic differential equation dynamics with semi-implicit Euler integration and state-space observation likelihoods.
-- **Cohort Analysis**: [`notebooks/cohort_analysis_workflow.jl`](notebooks/cohort_analysis_workflow.jl)
-  Backward reconstruction of gadoid numbers-at-age and fishing mortality via Pope's approximation, exact Baranov VPA, and ADAPT calibration.
-- **Delay Differential Dynamics**: [`notebooks/delay_differential_workflow.jl`](notebooks/delay_differential_workflow.jl)
-  Continuous six-stage developmental and maternal lag DDE simulations with seasonal pulse removals (Choi 2023).
-- **Delay Difference Dynamics**: [`notebooks/delay_difference_workflow.jl`](notebooks/delay_difference_workflow.jl)
-  Deriso-Schnute delay-difference biomass dynamics driven by male recruitment ($M_1$) extracted from the continuous DDE system.
-- **Stage Matrix Demography**: [`notebooks/stage_matrix_leslie_workflow.jl`](notebooks/stage_matrix_leslie_workflow.jl)
-  Age- and stage-structured Leslie and Lefkovitch matrix demography, stable stage distributions, reproductive values, and elasticities.
-- **Empirical Assessment & HCR Methods**: [`notebooks/empirical_and_hcr_methods.jl`](notebooks/empirical_and_hcr_methods.jl)
-  Chapman-Robson survival, linear catch curves, Leslie/DeLury depletion, Age-Length Keys, and hockey-stick HCR stabilizers.
-- **Stock Synthesis**: [`notebooks/StockSynthesis_workflow.jl`](notebooks/StockSynthesis_workflow.jl)
-  Bayesian and maximum a posteriori inference across size- and age-structured observation sets.
-
-To launch an interactive session:
-```julia
-import Pluto
-Pluto.run(notebook = "notebooks/biomass_dynamics_workflow.jl")
-```
