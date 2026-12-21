@@ -35,7 +35,8 @@ sb_bo_thresholds = [0.25, 0.75]
 u_umsy_thresholds = [1.0, 0.5, 0.6666666666666666]
 
 [dimensions]
-allocation = [1.0, 0.0, 0.0, 0.0, 0.0]
+# Fleet catch shares: every recorded tonne is taken by gear 2 (see catches.csv).
+allocation = [0.0, 1.0, 0.0, 0.0, 0.0]
 catch_type = [1, 1, 1, 1, 1]
 nage = 9
 ngear = 5

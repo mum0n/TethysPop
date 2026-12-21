@@ -225,6 +225,12 @@ stock_model = function(data, control, projection = NULL, retro_yrs = 0L) {
   nyw = data$nyr - syr + 2L
   wt_obs = matrix(rep(wa, each = nyw), nrow = nyw)
   if (nrow(data$wt_input) > 0) {
+    # R would recycle a short row into the remaining age columns; require the
+    # same width the Julia port does.
+    if (ncol(data$wt_input) - 1L != nages) {
+      stop(sprintf("weight-at-age has %d age columns; expected %d",
+                   ncol(data$wt_input) - 1L, nages))
+    }
     for (i in seq_len(nrow(data$wt_input))) {
       yr = data$wt_input[i, 1]
       if (yr != round(yr) || yr < syr || yr > data$nyr + 1) {
@@ -335,7 +341,9 @@ build_layout = function(data, ctl, ny, ft_count) {
   names = character(0); x0 = numeric(0)
   pos = 0L
   add_block = function(name, n, dims, lo, hi, ph, init) {
-    r = (pos + 1L):(pos + n)
+    # R's (pos+1):pos is a two-element descending range when n == 0; an empty
+    # block must have an empty index, as in Julia.
+    r = if (n == 0L) integer(0) else (pos + 1L):(pos + n)
     pos <<- pos + n
     lb <<- c(lb, rep_len(lo, n))
     ub <<- c(ub, rep_len(hi, n))

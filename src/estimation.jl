@@ -60,7 +60,10 @@ function fit(m::StockModel; max_phase::Integer = m.layout.max_phase,
 
         # Objective function with fixed inactive parameters
         function phase_obj(sub_x)
-            full_x = copy(x)
+            # Promote the full vector to the (possibly Dual) element type of the
+            # active subset; assigning Duals into a Float64 vector throws.
+            full_x = Vector{eltype(sub_x)}(undef, length(x))
+            full_x .= x
             full_x[act_idx] .= sub_x
             return m(full_x, ctx)
         end
@@ -81,8 +84,10 @@ function fit(m::StockModel; max_phase::Integer = m.layout.max_phase,
             show_trace = false
         )
 
-        res = Optim.optimize(phase_obj, phase_grad!, sub_x0,
-                             Optim.Fminbox(Optim.LBFGS(), sub_lb, sub_ub), opt)
+        # Optim 2.x: the bounds precede the starting point for the
+        # gradient-based Fminbox method, i.e. optimize(f, g!, l, u, x0, method).
+        res = Optim.optimize(phase_obj, phase_grad!, sub_lb, sub_ub, sub_x0,
+                             Optim.Fminbox(Optim.LBFGS()), opt)
         x[act_idx] .= Optim.minimizer(res)
         push!(optim_runs, res)
 
@@ -97,7 +102,9 @@ function fit(m::StockModel; max_phase::Integer = m.layout.max_phase,
     lead = leading_parameters(m, p.theta)
     log_sel = calc_selectivities(m, p.sel_par)
     mort = calc_total_mortality(m, log_sel, p.log_ft_pars, p.log_m_nodes, lead.M, final_ctx)
-    ref = calc_reference_points(m, mort, log_sel)
+    # The reference points must use the fitted leading parameters (R0, h),
+    # not the initial values the default argument would supply.
+    ref = calc_reference_points(m, mort, log_sel, p.theta)
 
     converged = isempty(optim_runs) ? true : Optim.converged(last(optim_runs))
     return FitResult(x, final_f, converged, details, ref, optim_runs)

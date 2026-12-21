@@ -154,13 +154,20 @@ function popes_cohort_analysis(catches::AbstractMatrix{<:Real}, M;
     # preceding ages first and then F_{A, t} = gamma * mean(F_{A-k : A-1, t}).
     if !isnothing(gamma)
         gamma_val = Float64(gamma)
+        gamma_val >= 0.0 || error("gamma must be non-negative; got $(gamma_val).")
         k_ages = max(1, Int(preceding_ages_count))
         for t in reverse(1:(ny - 1))
             for a in reverse(1:(plus_group_age - 1))
                 m_at = M_mat[a, t]
                 N[a, t] = N[a + 1, t + 1] * exp(m_at) + catches[a, t] * exp(0.5 * m_at)
                 if N[a, t] > 0.0 && N[a + 1, t + 1] > 0.0
-                    F[a, t] = max(0.0, log(N[a, t] / N[a + 1, t + 1]) - m_at)
+                    f_raw = log(N[a, t] / N[a + 1, t + 1]) - m_at
+                    # Pope's recursion gives f_raw >= 0 exactly; only roundoff may
+                    # dip below. A real negative value means the inputs are invalid.
+                    f_raw >= -1.0e-8 || error(
+                        "Negative fishing mortality at age $(a), year $(t): " *
+                        "F = $(f_raw). Check natural mortality and catches.")
+                    F[a, t] = max(0.0, f_raw)
                 else
                     F[a, t] = 0.0
                 end
@@ -185,7 +192,11 @@ function popes_cohort_analysis(catches::AbstractMatrix{<:Real}, M;
 
                 # Compute realized F from survival ratio
                 if N[a, t] > 0.0 && N[a + 1, t + 1] > 0.0
-                    F[a, t] = max(0.0, log(N[a, t] / N[a + 1, t + 1]) - m_at)
+                    f_raw = log(N[a, t] / N[a + 1, t + 1]) - m_at
+                    f_raw >= -1.0e-8 || error(
+                        "Negative fishing mortality at age $(a), year $(t): " *
+                        "F = $(f_raw). Check natural mortality and catches.")
+                    F[a, t] = max(0.0, f_raw)
                 else
                     F[a, t] = 0.0
                 end
@@ -294,7 +305,11 @@ condition the reconstruction.
             m_at = M_mat[a, t]
             N[a, t] = N[a + 1, t + 1] * exp(m_at) + catches[a, t] * exp(0.5 * m_at)
             if N[a, t] > 0.0 && N[a + 1, t + 1] > 0.0
-                F[a, t] = max(zero(T), log(N[a, t] / N[a + 1, t + 1]) - m_at)
+                f_raw = log(N[a, t] / N[a + 1, t + 1]) - m_at
+                f_raw >= -1.0e-8 || error(
+                    "Negative fishing mortality at age $(a), year $(t): " *
+                    "F = $(f_raw). Check natural mortality and catches.")
+                F[a, t] = max(zero(T), f_raw)
             else
                 F[a, t] = zero(T)
             end
@@ -698,6 +713,7 @@ function standard_vpa(catches::AbstractMatrix{<:Real}, M;
         end
     else
         gamma_val = Float64(gamma)
+        gamma_val >= 0.0 || error("gamma must be non-negative; got $(gamma_val).")
         k_ages = max(1, Int(preceding_ages_count))
         for t in reverse(1:(ny - 1))
             for a in reverse(1:(plus_group_age - 1))

@@ -76,7 +76,8 @@ lower = -5.0
 p1 = -1.89712
 p2 = 0.05
 phase = -2
-prior_type = 2
+# A normal prior: log M is negative, and a lognormal prior would be -Inf there.
+prior_type = 1
 upper = 0.0
 
 [theta_control.log_rbar]

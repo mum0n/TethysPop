@@ -78,7 +78,6 @@ end
     bayesian_age_synthesis(obs_catch::AbstractVector{<:Real},
                            obs_indices::AbstractVector{<:Real},
                            age_comps::Vector{AgeCompositionData};
-                           n_ages::Integer = 10,
                            prior_r::Tuple{Real, Real} = (0.35, 0.15),
                            prior_k::Tuple{Real, Real} = (100.0, 30.0),
                            prior_q::Tuple{Real, Real} = (1.0, 0.25),
@@ -88,26 +87,24 @@ end
                            proc_sd_range::Tuple{Real, Real} = (0.01, 0.40),
                            obs_sd_range::Tuple{Real, Real} = (0.02, 0.50)) -> DynamicPPL.Model
 
-Bayesian age-structured stock synthesis model in Turing.jl.
+Bayesian age-informed stock synthesis model in Turing.jl.
 
-Uses numbers-at-age dynamics with Baranov catch equation:
-  N_{t+1, a+1} = N_{t, a} * exp(-Z_{t, a})  (ageing)
-  N_{t+1, 1} = R_t  (recruitment)
-  Z_{t, a} = M + F_{t, a}  (total mortality)
-  C_{t, a} = F_{t, a} / Z_{t, a} * (1 - exp(-Z_{t, a})) * N_{t, a}  (Baranov)
+The state is a dimensionless biomass fraction m_t = B_t / K following a
+discrete Schaefer process,
 
-Multiple likelihoods:
-- Catch: lognormal on total catch
-- Survey: lognormal on survey index
-- Age composition: multinomial on age frequencies
+  m_{t+1} = m_t + r m_t (1 - m_t) - C_t / K,
 
-Parameters: r (growth rate), K (carrying capacity), q (catchability), M (natural mortality),
-F (fishing mortality), process/observation error.
+with truncated-normal process error. The observation model uses the
+exploitation fraction u = 1 - exp(-f) for catch, a lognormal survey index
+I_t = q K m_t, and a multinomial age composition under constant total mortality
+Z = M + F with predicted proportions exp(-Z (a - a_0)), optionally weighted.
+
+Parameters: r (growth rate), K (carrying capacity), q (catchability), M (natural
+mortality), F (fishing mortality), and process/observation error.
 """
 @model function bayesian_age_synthesis(obs_catch::AbstractVector{<:Real},
                                        obs_indices::AbstractVector{<:Real},
                                        age_comps::Vector{AgeCompositionData};
-                                       n_ages::Integer = 10,
                                        prior_r::Tuple{Real, Real} = (0.35, 0.15),
                                        prior_k::Tuple{Real, Real} = (100.0, 30.0),
                                        prior_q::Tuple{Real, Real} = (1.0, 0.25),

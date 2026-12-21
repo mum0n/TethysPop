@@ -330,8 +330,10 @@ scale invariance across stocks of different magnitudes.
     obs_sd_upper::Real = 0.50
 )
     nt = length(removals)
-    length(survey_obs) == nt || error(
-        "removals and survey_obs lengths must match, got $(length(survey_obs)) and $nt."
+    # The state has nt + 1 entries (including the terminal state), so a survey
+    # vector of either length is meaningful; the docstring promised both.
+    length(survey_obs) in (nt, nt + 1) || error(
+        "survey_obs must have length $(nt) or $(nt + 1), got $(length(survey_obs))."
     )
     nt >= 2 || error("At least 2 observations are required.")
 
@@ -351,7 +353,7 @@ scale invariance across stocks of different magnitudes.
                              1.0e-6, 2.0 * k)
     end
 
-    for i in 1:nt
+    for i in eachindex(survey_obs)
         mu = max(1.0e-6, q * b[i])
         survey_obs[i] ~ LogNormal(log(mu), obs_sd)
     end

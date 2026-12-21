@@ -135,8 +135,11 @@ function leslie_depletion(
     slope = ss_xy / ss_xx
     intercept = y_bar - slope * x_bar
 
-    slope < 0.0 ||
-        @warn "Leslie depletion slope is positive ($slope); CPUE increased with removals"
+    # A positive slope implies q <= 0 and an invalid (possibly negative) N0;
+    # returning them as ordinary estimates would hide that the model is wrong.
+    slope < 0.0 || throw(ArgumentError(
+        "Leslie depletion slope is positive ($(slope)): CPUE increased with " *
+        "cumulative removals. The depletion model does not apply to this series."))
 
     q = -slope
     n0 = intercept / q

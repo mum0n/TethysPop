@@ -68,17 +68,25 @@ cubic_spline = function(x, y) {
     # only when the data are flat; fall back to linear and say so.
     return(function(xout) stats::approx(x, y, xout = xout, rule = 2)$y)
   }
-  # Tridiagonal system for second derivatives with y'(x1) = y'(xn) = 0.
-  lower = c(0, h[-length(h)])
-  diag = c(2 * h[1], 2 * (h[-length(h)] + h[-1]), 2 * h[length(h)])
-  upper = c(h[1], h[-length(h)], 0)
+  # Tridiagonal system for second derivatives m with y'(x1) = y'(xn) = 0:
+  #   row 1  : 2 m[1] + m[2]                      = 6 (y[2]-y[1]) / h[1]^2
+  #   row i  : h[i-1] m[i-1] + 2(h[i-1]+h[i]) m[i] + h[i] m[i+1]
+  #                                             = 6 [(y[i+1]-y[i])/h[i] - (y[i]-y[i-1])/h[i-1]]
+  #   row n  : m[n-1] + 2 m[n]                    = -6 (y[n]-y[n-1]) / h[n-1]^2
+  lower = numeric(n); upper = numeric(n); diagv = numeric(n)
+  diagv[1] = 2; upper[1] = 1
+  diagv[n] = 2; lower[n] = 1
+  if (n > 2) {
+    lower[2:(n - 1)] = h[1:(n - 2)]
+    upper[2:(n - 1)] = h[2:(n - 1)]
+    diagv[2:(n - 1)] = 2 * (h[1:(n - 2)] + h[2:(n - 1)])
+  }
   rhs = numeric(n)
   rhs[1] = 6 * ((y[2] - y[1]) / h[1]) / h[1]
   rhs[n] = -6 * ((y[n] - y[n - 1]) / h[n - 1]) / h[n - 1]
   if (n > 2) {
     for (i in 2:(n - 1)) {
-      rhs[i] = 6 * ((y[i + 1] - y[i]) / h[i] - (y[i] - y[i - 1]) / h[i - 1]) /
-        (h[i - 1] + h[i])
+      rhs[i] = 6 * ((y[i + 1] - y[i]) / h[i] - (y[i] - y[i - 1]) / h[i - 1])
     }
   }
   # Thomas algorithm.
@@ -87,7 +95,7 @@ cubic_spline = function(x, y) {
   cprime[1] = upper[1] / diag[1]
   dprime[1] = rhs[1] / diag[1]
   for (i in 2:n) {
-    denom = diag[i] - lower[i] * cprime[i - 1]
+    denom = diagv[i] - lower[i] * cprime[i - 1]
     cprime[i] = upper[i] / denom
     dprime[i] = (rhs[i] - lower[i] * dprime[i - 1]) / denom
   }
@@ -282,8 +290,11 @@ calc_total_mortality = function(m, log_sel, log_ft_pars, log_m_nodes, M, ctx) {
     if (any(!is.finite(log_m_devs))) {
       stop("calc_total_mortality: spline interpolation produced non-finite values")
     }
-    for (t in 2:ny) {
-      M_tot[t, ] = M_tot[t - 1, ] * exp(log_m_devs[t])
+    # R evaluates 2:1 as c(2, 1); guard the single-year case.
+    if (ny >= 2) {
+      for (t in 2:ny) {
+        M_tot[t, ] = M_tot[t - 1, ] * exp(log_m_devs[t])
+      }
     }
   }
   rows = yrow(m, m$pf_cntrl[1]):yrow(m, m$pf_cntrl[2])
@@ -530,7 +541,8 @@ dmvlogistic = function(O, P, minp) {
     stop("dmvlogistic: no degrees of freedom (every row has one bin)")
   }
   tau2 = sum(nu^2) / df
-  list(nll = df * log(tau2), nu = nu, tau2 = tau2)
+  # (D/2) log(tau2) is the concentrated NLL; D log(tau2) would double it.
+  list(nll = 0.5 * df * log(tau2), nu = nu, tau2 = tau2)
 }
 
 #' Pooled multinomial negative log-likelihood with HCAM effective sample size.

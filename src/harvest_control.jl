@@ -299,7 +299,9 @@ specification is user-level rather than compiled into the model body.
     end
 
     # Assessment biomass index: lognormal observation error on the latent stock.
-    for t in 1:nt
+    # The first observation already centers the prior on b[1], so it is not
+    # conditioned on a second time here.
+    for t in 2:nt
         observed_biomass[t] ~ LogNormal(log(max(b_floor, b[t])), obs_sd)
     end
 

@@ -67,7 +67,7 @@ function project_population(m::StockModel, x::AbstractVector{<:Real}, tac::Real;
     log_sel = calc_selectivities(m, p.sel_par)
     mort = calc_total_mortality(m, log_sel, p.log_ft_pars, p.log_m_nodes, lead.M, ctx)
     pop = calc_numbers_at_age(m, lead, mort, p.log_rec_devs, p.init_log_rec_devs)
-    ref = calc_reference_points(m, mort, log_sel)
+    ref = calc_reference_points(m, mort, log_sel, p.theta)
 
     ny = m.ny
     na = m.nages
@@ -101,7 +101,9 @@ function project_population(m::StockModel, x::AbstractVector{<:Real}, tac::Real;
     age_rows = findall(i -> m.ages[i] >= dc.age_floor, 1:na)
     n_base = copy(pop.N[ny + 1, :])
     sb_surv = exp.(-p_Z .* sf) .* m.avg_fec
-    b_age_surv = exp.(-mort.M_tot[ny, age_rows]) .* m.avg_wt[age_rows]
+    # Same mortality model as the projection it feeds (`p_Z`), not the last
+    # historical year's age-specific M.
+    b_age_surv = exp.(-p_Z[age_rows]) .* m.avg_wt[age_rows]
 
     eps = dc.epsilon
     counts = Dict{Symbol, Any}(
@@ -116,7 +118,9 @@ function project_population(m::StockModel, x::AbstractVector{<:Real}, tac::Real;
     # older surviving cohorts remain deterministic conditional on parameter vector x.
     n_proj = copy(n_base)
     for _ in 1:n_sim
-        multiplier = tau > 0.0 ? exp(rand(rng, Normal(0.0, tau))) : 1.0
+        # Mean-preserving: E[exp(τε)] = exp(τ²/2), so the -τ²/2 keeps the
+        # projected recruitment unbiased (as the main simulation path does).
+        multiplier = tau > 0.0 ? exp(rand(rng, Normal(0.0, tau)) - 0.5 * tau^2) : 1.0
         n_proj[1] = n_base[1] * multiplier
         sb = sum(n_proj .* sb_surv)
         b_age = sum(n_proj[age_rows] .* b_age_surv)
@@ -205,6 +209,10 @@ function simulate_data(m::StockModel, seed::Integer = 999; error::Bool = true)
         for k in 1:ngear(m)
             va[k, :] .= exp.(log_sel[k][t, :])
         end
+        # `solve_baranov_f` matches catch in weight; other catch types would
+        # generate F from the wrong units. Refuse them instead.
+        all(==(1), m.data.catch_type) || error(
+            "simulate_data supports catch_type = 1 (biomass) only; got $(m.data.catch_type).")
         oct = m.data.obs_ct[:, t]
         ft_t = solve_baranov_f(oct, lead.M, va, N[t, :], m.wt_obs[t, :])
 
@@ -261,7 +269,9 @@ function simulate_data(m::StockModel, seed::Integer = 999; error::Bool = true)
             g = ac.gear[i]
             pa = d3C[g][t, (ac.sage - m.sage + 1):(ac.nage - m.sage + 1)]
             pa ./= sum(pa)
-            sim_obs[i, :] .= error ? rmvlogistic(pa, 0.3, rng) : pa
+            # The estimator's own overdispersion, not a hard-coded 0.3.
+            sim_obs[i, :] .= error ?
+                rmvlogistic(pa, m.control.penalties.agecomp_process_error, rng) : pa
         end
         push!(sim_agecomps, AgeCompSeries(copy(ac.year), copy(ac.gear), ac.sage, ac.nage, sim_obs))
     end

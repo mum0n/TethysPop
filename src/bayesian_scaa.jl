@@ -5,9 +5,6 @@
 
 """
     bayesian_statistical_catch_at_age(model;
-                                      prior_log_ro_sd = 2.0,
-                                      prior_h_sd = 0.15,
-                                      prior_m_sd = 0.10,
                                       prior_rec_sd = 0.60,
                                       prior_ft_sd = 0.80)
 
@@ -20,16 +17,13 @@ Bayesian state-space formulation of the statistical catch-at-age forward model:
 
 # Arguments
 - `model`: A configured [`StockModel`](@ref) containing observed survey, catch, and age-comp data.
-- `prior_log_ro_sd`: Standard deviation for prior on log unfished recruitment ``\\log(R_0)``.
-- `prior_h_sd`: Standard deviation for steepness ``h`` centered at control initial value.
-- `prior_m_sd`: Standard deviation for natural mortality ``M``.
 - `prior_rec_sd`: Standard deviation for annual recruitment deviations ``\\delta_t``.
 - `prior_ft_sd`: Standard deviation for log fishing mortality deviations.
+
+Priors on the leading parameters come from `model.control.theta_control`, the
+same table the point-estimate objective uses.
 """
 @model function bayesian_statistical_catch_at_age(model::StockModel;
-                                                  prior_log_ro_sd::Real = 2.0,
-                                                  prior_h_sd::Real = 0.15,
-                                                  prior_m_sd::Real = 0.10,
                                                   prior_rec_sd::Real = 0.60,
                                                   prior_ft_sd::Real = 0.80)
     L = model.layout
@@ -42,11 +36,11 @@ Bayesian state-space formulation of the statistical catch-at-age forward model:
     # 1 = Normal(p1, p2)
     # 2 = LogNormal(p1, p2)
     # 3 = Beta(p1, p2) scaled to [lower, upper] via LocationScale
-    # 4 = Gamma(p1, p2)
+    # 4 = Gamma(shape = p1, rate = p2), matching `dgamma` in stats.jl.
     # θ[1]: log(R0)
     log_ro ~ tc[1, 5] == 1.0 ? Normal(tc[1, 6], tc[1, 7]) :
              tc[1, 5] == 2.0 ? LogNormal(tc[1, 6], tc[1, 7]) :
-             tc[1, 5] == 4.0 ? Gamma(tc[1, 6], tc[1, 7]) :
+             tc[1, 5] == 4.0 ? Gamma(tc[1, 6], 1.0 / tc[1, 7]) :
              Uniform(tc[1, 2], tc[1, 3])
 
     # θ[2]: steepness h
@@ -73,7 +67,7 @@ Bayesian state-space formulation of the statistical catch-at-age forward model:
           Uniform(tc[6, 2], tc[6, 3])
 
     # θ[7]: varphi (total precision)
-    varphi ~ tc[7, 5] == 4.0 ? Gamma(tc[7, 6], tc[7, 7]) :
+    varphi ~ tc[7, 5] == 4.0 ? Gamma(tc[7, 6], 1.0 / tc[7, 7]) :
              tc[7, 5] == 1.0 ? Normal(tc[7, 6], tc[7, 7]) :
              Uniform(tc[7, 2], tc[7, 3])
 

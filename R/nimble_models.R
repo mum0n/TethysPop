@@ -6,8 +6,8 @@
 # Priors are explicit arguments; no prior is hidden in the model body.
 #
 # Ported specifications: discrete logistic, continuous logistic,
-# delay-difference, catch curve, and Leslie depletion. The remaining Bayesian
-# models in the Julia package (cohort, DDE, stage matrix, per-recruit,
+# delay-difference, catch curve, Leslie depletion, stage matrix, and
+# per-recruit. The remaining Bayesian models in the Julia package (cohort, DDE,
 # multi-series synthesis) follow the same bridge and are documented as not yet
 # ported in R/README.md.
 
@@ -179,7 +179,8 @@ nimble_stage_matrix = function(index, stage_weights, initial, q_index = 1) {
     }
     for (k in 1:n) {
       A[1, k] <- fertility[k]
-      A[k, k] <- survival[k] * retention[k]
+      # Add, do not overwrite: for k = 1 this would erase fertility[1].
+      A[k, k] <- A[k, k] + survival[k] * retention[k]
     }
     for (k in 1:(n - 1)) {
       A[k + 1, k] <- survival[k] * transition[k]

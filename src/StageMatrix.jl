@@ -224,8 +224,10 @@ _logistic(x) = 1.0 ./ (1.0 .+ exp.(-x))
 Net reproductive rate ``R_0``: the expected lifetime number of offspring produced by
 one individual entering the first (youngest) stage, per Caswell (2001) ch. 4.
 
-The life-cycle graph is split into reproduction ``F`` (the first row of `A`) and
-within-generation transfer ``T`` (everything else). The expected time an individual
+The life-cycle graph is split into reproduction ``F`` and within-generation
+transfer ``T``. By default the first row of `A` is taken as reproduction, which
+is only correct when `A[1,1]` holds no stage-1 stasis; pass `fertility` (or a
+[`StageMatrixConfig`](@ref)) to separate the two. The expected time an individual
 spends in each stage before dying, ``\\phi = (I - T)^{-1} e_1``, is `LinearAlgebra`'s
 fundamental matrix applied to the entry vector, and
 
@@ -237,19 +239,26 @@ accumulates fertility over that residency. For a classical Leslie matrix this re
 ``\\sum_j f_j \\prod_{i<j} s_i``. With stage retention, ``\\phi`` accounts for
 residence across multiple steps within a stage.
 """
-function net_reproductive_rate(A::AbstractMatrix)
+function net_reproductive_rate(A::AbstractMatrix; fertility = A[1, :])
     n = size(A, 1)
     size(A, 2) == n || error("net_reproductive_rate requires a square matrix.")
     n >= 2 || error("net_reproductive_rate requires at least 2 stages.")
 
-    f = A[1, :]
+    f = Float64.(collect(fertility))
+    length(f) == n || error(
+        "fertility has $(length(f)) entries; the matrix has $n stages.")
+    # Subtract reproduction from the first row rather than zeroing it: when
+    # A[1,1] also holds stage-1 stasis, zeroing would delete that transfer too.
     T = copy(A)
-    T[1, :] .= 0.0
+    T[1, :] .-= f
     entry = zeros(Float64, n)
     entry[1] = 1.0
     residency = (I - T) \ entry
     return dot(f, residency)
 end
+
+net_reproductive_rate(cfg::StageMatrixConfig) =
+    net_reproductive_rate(build_projection_matrix(cfg); fertility = cfg.fertility)
 
 """
     generation_time(A) -> Float64
@@ -258,12 +267,15 @@ Mean generation time ``T = \\log R_0 / \\log \\lambda``, the average age of moth
 birth, computed from [`net_reproductive_rate`](@ref) and the dominant eigenvalue.
 Positive when the population is growing and `R_0` and `lambda` exceed 1.
 """
-function generation_time(A::AbstractMatrix)
-    r0 = net_reproductive_rate(A)
+function generation_time(A::AbstractMatrix; fertility = A[1, :])
+    r0 = net_reproductive_rate(A; fertility = fertility)
     lambda = _dominant_eigenvalue(A)
     (r0 > 0 && lambda > 0) || error("Cannot compute generation time for R0=$r0, lambda=$lambda.")
     return log(r0) / log(lambda)
 end
+
+generation_time(cfg::StageMatrixConfig) =
+    generation_time(build_projection_matrix(cfg); fertility = cfg.fertility)
 
 """
     stable_stage_distribution(A) -> Vector{Float64}

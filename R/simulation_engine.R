@@ -174,18 +174,27 @@ run_agent_projection = function(params, n_years, n_agents = 1000, seed = NULL) {
     set.seed(seed)
   }
   n = params$n_groups
+  ny_hr = ncol(params$harvest_rate)
   counts = matrix(0, n, n_years + 1L)
   counts[, 1] = round(rep(n_agents, n) * params$initial_numbers / sum(params$initial_numbers))
+  surv = exp(-params$natural_mortality)
   for (t in seq_len(n_years)) {
     prev = counts[, t]
-    survivors = stats::rbinom(n, size = prev, prob = exp(-params$natural_mortality))
+    yidx = ((t - 1L) %% ny_hr) + 1L
+    u = params$harvest_rate[, yidx]
+    survivors = stats::rbinom(n, size = prev, prob = surv)
     advanced = stats::rbinom(n, size = survivors, prob = pmin(1, params$advance))
     retained = survivors - advanced
-    recruits = stats::rpois(1, max(0, sum(params$fertility * prev)))
-    next_counts = retained
-    next_counts[1] = next_counts[1] + recruits
+    # Harvest acts on both transition outcomes, as in the Julia agent step.
+    kept_adv = stats::rbinom(n, size = advanced, prob = pmax(0, 1 - u))
+    kept_ret = stats::rbinom(n, size = retained, prob = pmax(0, 1 - u))
+    # Recruitment uses the same exp(-M) survivorship factor as the closed form.
+    recruits = stats::rpois(1, max(0, sum(params$fertility * prev * surv)))
+    rec_keep = if (recruits > 0) stats::rbinom(1, size = recruits, prob = pmax(0, 1 - u[1])) else 0L
+    next_counts = kept_ret
+    next_counts[1] = next_counts[1] + rec_keep
     if (n > 1L) {
-      next_counts[2:n] = next_counts[2:n] + advanced[1:(n - 1L)]
+      next_counts[2:n] = next_counts[2:n] + kept_adv[1:(n - 1L)]
     }
     counts[, t + 1L] = next_counts
   }
@@ -202,13 +211,20 @@ run_agent_projection = function(params, n_years, n_agents = 1000, seed = NULL) {
 #' @export
 build_reaction_network = function(params) {
   n = params$n_groups
-  surv = exp(-params$natural_mortality)
+  ny_hr = ncol(params$harvest_rate)
   reactions = list()
   add = function(name, change, propensity) {
     reactions[[length(reactions) + 1L]] <<- list(
       name = name, change = change, propensity = propensity
     )
   }
+  # Recruitment carries the same exp(-M) survivorship factor as the Julia
+  # reaction network and the closed-form recursion.
+  change_recruit = numeric(n)
+  change_recruit[1] = 1
+  add("recruit", change_recruit,
+      function(x, t = 0) max(0, sum(params$fertility * exp(-params$natural_mortality) * x)))
+
   for (i in seq_len(n - 1L)) {
     change = numeric(n)
     change[i] = change[i] - 1
@@ -217,23 +233,27 @@ build_reaction_network = function(params) {
       ii = i
       add(sprintf("advance_%d", ii),
           change,
-          function(x) params$advance[ii] * surv * x[ii])
+          function(x, t = 0) params$advance[ii] * x[ii])
     })
   }
   for (i in seq_len(n)) {
-    change = numeric(n)
-    change[i] = -1
     local({
       ii = i
-      add(sprintf("death_%d", ii),
-          change,
-          function(x) (1 - params$advance[ii] - params$retention[ii]) * surv * x[ii])
+      # Retention has no net stoichiometric change but consumes an SSA step.
+      add(sprintf("retain_%d", ii), numeric(n),
+          function(x, t = 0) params$retention[ii] * x[ii])
+      change_loss = numeric(n)
+      change_loss[ii] = -1
+      add(sprintf("natural_%d", ii), change_loss,
+          function(x, t = 0) params$natural_mortality * x[ii])
+      # Harvest is time dependent through the annual harvest-rate schedule.
+      add(sprintf("harvest_%d", ii), change_loss,
+          function(x, t = 0) {
+            yidx = (floor(t) %% ny_hr) + 1L
+            params$harvest_rate[ii, yidx] * x[ii]
+          })
     })
   }
-  change_recruit = numeric(n)
-  change_recruit[1] = 1
-  add("recruit", change_recruit,
-      function(x) max(0, sum(params$fertility * x)))
   structure(reactions, class = "ReactionNetwork", params = params)
 }
 
@@ -267,7 +287,8 @@ simulate_ssa = function(net, initial, t_end, n_bins = 50, seed = NULL) {
     acc = numeric(n)
     steps = 0L
     while (t < bin_edges[b + 1L]) {
-      props = vapply(net, function(rxn) as.numeric(rxn$propensity(x)), numeric(1))
+      # Time is passed so time-dependent reactions (harvest) can use it.
+      props = vapply(net, function(rxn) as.numeric(rxn$propensity(x, t)), numeric(1))
       props[!is.finite(props) | props < 0] = 0
       a0 = sum(props)
       if (a0 <= 0) {

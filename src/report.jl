@@ -22,7 +22,8 @@ function write_report(io::IO, m::StockModel, x::AbstractVector{<:Real})
     surv = calc_survey_observations(m, log_sel, mort, pop.N)
     sr = calc_stock_recruitment(m, lead, mort, pop.N, pop.log_rt)
     f_total, details = objective_function(m, x, ctx)
-    ref = calc_reference_points(m, mort, log_sel)
+    # Reference points from the fitted leading parameters, not the initial ones.
+    ref = calc_reference_points(m, mort, log_sel, p.theta)
 
     ny = m.ny
     na = m.nages
@@ -144,7 +145,7 @@ function write_report(io::IO, m::StockModel, x::AbstractVector{<:Real})
 end
 
 function write_report(path::AbstractString, m::StockModel, x::AbstractVector{<:Real})
-    output_path = TethysPop.resolve_output_path(path)
+    output_path = resolve_output_path(path)
     mkpath(dirname(output_path))
     open(output_path, "w") do f
         write_report(f, m, x)
@@ -167,7 +168,7 @@ function extract_trajectories(m::StockModel, x::AbstractVector{<:Real})
     pop = calc_numbers_at_age(m, lead, mort, p.log_rec_devs, p.init_log_rec_devs)
     fish = calc_fishery_observations(m, log_sel, mort, pop.N)
     sr = calc_stock_recruitment(m, lead, mort, pop.N, pop.log_rt)
-    ref = calc_reference_points(m, mort, log_sel)
+    ref = calc_reference_points(m, mort, log_sel, p.theta)
 
     ny = m.ny
     years = collect(m.syr:m.nyr)
@@ -195,7 +196,7 @@ paths resolve beneath the TethysPop lakehouse namespace; absolute paths are expl
 overrides. A missing `.parquet` extension is appended.
 """
 function write_parquet(filepath::AbstractString, m::StockModel, x::AbstractVector{<:Real})
-    output_path = TethysPop.resolve_output_path(filepath)
+    output_path = resolve_output_path(filepath)
     stem, extension = splitext(output_path)
     if isempty(extension)
         output_path = output_path * ".parquet"
@@ -225,7 +226,7 @@ beneath the TethysPop lakehouse namespace; absolute paths are explicit overrides
 missing `.zarr` extension is appended.
 """
 function write_zarr(zarr_dir::AbstractString, m::StockModel, x::AbstractVector{<:Real})
-    output_path = TethysPop._resolve_zarr_output_path(zarr_dir)
+    output_path = _resolve_zarr_output_path(zarr_dir)
     traj = extract_trajectories(m, x)
     isdir(output_path) && rm(output_path; recursive = true, force = true)
     mkpath(output_path)

@@ -32,10 +32,15 @@ using Parquet2
 using Roots
 using ..Config
 using ..Solvers
+# Persistence helpers live in the parent module (src/storage.jl); report.jl
+# references them, so bind them here instead of relying on a name that is not
+# in this submodule's namespace.
+import ..resolve_output_path, .._resolve_zarr_output_path
 using Zarr
 
 # Primary model definitions
 export StockData, StockControl, ProjectionControl, StockModel
+export EstimationControls, PenaltyControls, DecisionControls
 export PhaseContext, ParameterLayout, ObjectiveComponents
 export FitResult, MSYEquilibrium, DecisionMetrics
 

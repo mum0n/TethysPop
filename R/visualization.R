@@ -90,10 +90,10 @@ plot_fishery_footprint = function(times, b_fished, b_unfished) {
       length(b_fished) != length(b_unfished)) {
     stop("times, b_fished, and b_unfished must have equal length")
   }
-  if (any(b_unfished <= 0)) {
-    stop("b_unfished must be strictly positive")
-  }
-  footprint = (b_unfished - b_fished) / b_unfished
+  # Match the Julia port: non-positive unfished biomass gives zero footprint
+  # rather than an error, and the footprint is clamped at zero.
+  footprint = ifelse(b_unfished > 0,
+                     pmax(0, (b_unfished - b_fished) / b_unfished), 0)
   graphics::plot(times, footprint, type = "l", ylim = c(0, 1),
                  xlab = "Year", ylab = "Footprint")
   invisible(footprint)

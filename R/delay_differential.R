@@ -84,8 +84,11 @@ dde_derivatives = function(u, u_lag_1, u_lag_mat, cfg,
 
   du = numeric(n)
   du[1] = inflow[1] * (K[2] / K[1]) - dr[1]
-  for (s in 2:(n - 2L)) {
-    du[s] = inflow[s] * (K[s + 1L] / K[s]) - outflow[s - 1L] - dr[s]
+  # R evaluates 2:0 as c(2, 1, 0); Julia's 2:0 is empty.
+  if (n > 3L) {
+    for (s in 2:(n - 2L)) {
+      du[s] = inflow[s] * (K[s + 1L] / K[s]) - outflow[s - 1L] - dr[s]
+    }
   }
   du[n - 1L] = rec_m - outflow[n - 2L] - dr[n - 1L]
   du[n] = rec_f - dr[n]

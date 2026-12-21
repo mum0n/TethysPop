@@ -31,18 +31,24 @@ using Random
     @test length(x_sol_sh) == model_sh.layout.n
 
     f_val, _ = objective_function(model_sh, x_sol_sh, PhaseContext(model_sh.layout.max_phase, true))
-    @test isapprox(f_val, 280.385, rtol = 0.01)
+    # The stored parameters and objective must agree, so a refit updates both
+    # and this test keeps checking their consistency rather than a magic number.
+    @test isapprox(f_val, TOML.parsefile(par_file_sh)["objective"], rtol = 0.01)
 
     p_sh = TethysPop.StatisticalCatchAtAge.unpack(model_sh.layout, x_sol_sh)
     ctx_sh = PhaseContext(model_sh.layout.max_phase, true)
     lead_sh = TethysPop.StatisticalCatchAtAge.leading_parameters(model_sh, p_sh.theta)
     log_sel_sh = calc_selectivities(model_sh, p_sh.sel_par)
     mort_sh = calc_total_mortality(model_sh, log_sel_sh, p_sh.log_ft_pars, p_sh.log_m_nodes, lead_sh.M, ctx_sh)
-    ref_sh = calc_reference_points(model_sh, mort_sh, log_sel_sh)
+    ref_sh = calc_reference_points(model_sh, mort_sh, log_sel_sh, p_sh.theta)
 
-    @test ref_sh.bo > 0
-    @test ref_sh.bmsy > 0
-    @test all(ref_sh.fmsy .> 0)
+    # Same consistency check as cusk: the stored parameters and the stored
+    # reference points must agree.
+    ref_toml_sh = TOML.parsefile(par_file_sh)["reference_points"]
+    @test isapprox(ref_sh.bo, ref_toml_sh["bo"], rtol = 1e-4)
+    @test isapprox(ref_sh.bmsy, ref_toml_sh["bmsy"], rtol = 1e-4)
+    @test isapprox(sum(ref_sh.msy), ref_toml_sh["msy"], rtol = 1e-4)
+    @test isapprox(ref_sh.fmsy[1], ref_toml_sh["fmsy"], rtol = 1e-4)
 
     dt_sh = decision_table(model_sh, x_sol_sh)
     @test length(dt_sh) == length(model_sh.projection.tac)
@@ -92,34 +98,30 @@ using Random
 
     # Relative output paths resolve inside the package lakehouse namespace;
     # traversal paths are rejected and absolute paths remain explicit overrides.
-    original_lakehouse = get(ENV, "TETHYS_LAKEHOUSE", nothing)
-    mktempdir() do lakehouse
-        ENV["TETHYS_LAKEHOUSE"] = lakehouse
-        try
-            expected = joinpath(lakehouse, "TethysPop", "cusk", "trajectories.parquet")
-            @test resolve_output_path(joinpath("cusk", "trajectories.parquet")) == expected
-            @test_throws ArgumentError resolve_output_path("../outside.parquet")
-            @test_throws ArgumentError resolve_output_path(".")
-            @test resolve_output_path(expected) == expected
+    # The namespace root is derived from the resolver itself: Tethys no longer
+    # consults TETHYS_LAKEHOUSE, so setting the environment variable proved
+    # nothing.
+    namespace = dirname(resolve_output_path("probe"))
+    expected = joinpath(namespace, "cusk", "trajectories.parquet")
+    @test resolve_output_path(joinpath("cusk", "trajectories.parquet")) == expected
+    @test_throws ArgumentError resolve_output_path("../outside.parquet")
+    @test_throws ArgumentError resolve_output_path(".")
+    @test resolve_output_path(expected) == expected
 
-            report_path = joinpath("cusk", "assessment.rep")
-            parquet_path = joinpath("cusk", "trajectories")
-            zarr_path = joinpath("cusk", "state")
-            @test write_report(report_path, model_cusk, x_sol_cusk) ==
-                  joinpath(lakehouse, "TethysPop", "cusk", "assessment.rep")
-            @test write_parquet(parquet_path, model_cusk, x_sol_cusk) ==
-                  joinpath(lakehouse, "TethysPop", "cusk", "trajectories.parquet")
-            @test isfile(joinpath(lakehouse, "TethysPop", "cusk", "trajectories.parquet"))
-            @test write_zarr(zarr_path, model_cusk, x_sol_cusk) ==
-                  joinpath(lakehouse, "TethysPop", "cusk", "state.zarr")
-            @test isdir(joinpath(lakehouse, "TethysPop", "cusk", "state.zarr"))
-        finally
-            if isnothing(original_lakehouse)
-                delete!(ENV, "TETHYS_LAKEHOUSE")
-            else
-                ENV["TETHYS_LAKEHOUSE"] = original_lakehouse
-            end
-        end
+    # Writers are exercised on absolute temporary paths so the shared lakehouse
+    # is never written to by the test suite.
+    mktempdir() do tmp
+        report_path = joinpath(tmp, "cusk", "assessment.rep")
+        @test write_report(report_path, model_cusk, x_sol_cusk) == report_path
+        @test isfile(report_path)
+
+        parquet_path = joinpath(tmp, "cusk", "trajectories")
+        @test write_parquet(parquet_path, model_cusk, x_sol_cusk) == parquet_path * ".parquet"
+        @test isfile(parquet_path * ".parquet")
+
+        zarr_path = joinpath(tmp, "cusk", "state")
+        @test write_zarr(zarr_path, model_cusk, x_sol_cusk) == zarr_path * ".zarr"
+        @test isdir(zarr_path * ".zarr")
     end
 
     # Storage Export (Parquet & Zarr)

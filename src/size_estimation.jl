@@ -97,6 +97,20 @@ via InferenceBridge.
     proc_sd ~ truncated(Normal(prior_proc_sd, 0.05), proc_sd_range[1], proc_sd_range[2])
     obs_sd ~ truncated(Normal(0.15, 0.05), obs_sd_range[1], obs_sd_range[2])
 
+    # Size selectivity for the composition likelihood. The state is biomass
+    # only, so the composition cannot estimate abundance structure, but it can
+    # estimate the observation model's selectivity, which is what makes those
+    # data informative rather than a constant term.
+    mids_by_comp = [size_midpoints(sc) for sc in size_comps]
+    all_mids = reduce(vcat, mids_by_comp; init = Float64[])
+    if isempty(all_mids) || minimum(all_mids) == maximum(all_mids)
+        sel_l50 = 0.0
+        sel_slope = 1.0
+    else
+        sel_l50 ~ Uniform(minimum(all_mids), maximum(all_mids))
+        sel_slope ~ LogNormal(0.0, 1.0)
+    end
+
     # State dynamics (Schaefer-like on biomass, normalized, AD-safe)
     T = promote_type(typeof(k), typeof(r), typeof(q), typeof(u), typeof(proc_sd),
                      typeof(obs_sd), Float64)
@@ -123,15 +137,17 @@ via InferenceBridge.
         end
     end
 
-    # Size composition likelihood (multinomial via @addlogprob!)
-    for sc in size_comps
+    # Size composition likelihood (multinomial via @addlogprob!). The predicted
+    # proportions come from the logistic selectivity at the bin midpoints,
+    # weighted by the per-bin weights, so the data inform `sel_l50`/`sel_slope`.
+    for (ci, sc) in enumerate(size_comps)
         obs_counts = sc.counts
         n_fish = sum(obs_counts)
         n_fish > 0 || continue
-        pred_prop = fill(1.0 / length(obs_counts), length(obs_counts))
-        if length(sc.size_weights) == length(obs_counts)
-            pred_prop .*= sc.size_weights
-        end
+        sel = 1.0 ./ (1.0 .+ exp.(-(mids_by_comp[ci] .- sel_l50) ./ sel_slope))
+        pred_prop = sel .* sc.size_weights
+        sum(pred_prop) > 0.0 || error(
+            "Size composition $(ci) has zero predicted weight; check its size_weights.")
         pred_prop ./= sum(pred_prop)
         @addlogprob!(logpdf(Multinomial(n_fish, pred_prop), obs_counts))
     end
@@ -140,8 +156,7 @@ via InferenceBridge.
 end
 
 """
-    fit_size_structured(model::SizeStructuredModel,
-                        obs_catch::AbstractVector{<:Real},
+    fit_size_structured(obs_catch::AbstractVector{<:Real},
                         obs_indices::AbstractVector{<:Real},
                         size_comps::Vector{SizeCompositionData};
                         method::Symbol = :map,

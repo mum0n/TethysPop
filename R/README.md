@@ -111,7 +111,7 @@ Known gaps and differences:
   The Julia implementation uses `Interpolations.jl` bicubic interpolation.
 - The R SCAA optimizer uses finite-difference gradients rather than
   ForwardDiff, so the Newton tolerance for reference points is 1e-7 rather
-  than 1e-9.
+  than the Julia 1e-8.
 
 ## NIMBLE differences
 

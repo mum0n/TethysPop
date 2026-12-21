@@ -152,9 +152,13 @@ function multi_series_residual(msl::MultiSeriesLikelihood)
     for spec in msl.specs
         d = Float64.(spec.data)
         p = Float64.(spec.predicted)
-        if spec.type in (:normal, :lognormal)
-            r = d .- p
-            append!(residuals, r)
+        if spec.type === :normal
+            append!(residuals, d .- p)
+        elseif spec.type === :lognormal
+            # Same scale as the likelihood: log residuals, not raw differences.
+            (all(>(0.0), d) && all(>(0.0), p)) || error(
+                "lognormal residuals require positive data and predictions.")
+            append!(residuals, log.(d) .- log.(p))
         end
     end
     return residuals

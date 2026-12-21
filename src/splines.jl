@@ -13,7 +13,8 @@ spacing is enforced to preserve `ForwardDiff.jl` automatic differentiation compa
 # Inputs
 - `x`: Strictly uniform vector of at least 2 knot locations.
 - `y`: Ordinate values at knots `x` (generic in element type for dual numbers).
-- `yp1`, `ypn`: Optional endpoint derivative keywords retained for interface consistency.
+- `yp1`, `ypn`: Endpoint derivative keywords retained for interface consistency
+  but ignored: the boundary condition is flat (zero end slopes).
 
 # Outputs
 - `Interpolations` cubic spline interpolant object.

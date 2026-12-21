@@ -2,6 +2,8 @@
 # Retrospective analysis and Mohn's rho diagnostics for stock assessment models.
 # ------------------------------------------------------------------------------------
 
+using Optim
+
 """
     mohn_rho(terminal_peeled::AbstractVector{<:Real},
              terminal_base::AbstractVector{<:Real}) -> Float64
@@ -15,7 +17,8 @@ terminal-year data truncations (peels):
 
 Positive ``\\rho`` indicates systematic retrospective overestimation of terminal stock
 state relative to the full time series; negative ``\\rho`` indicates systematic
-underestimation. Values within ``[-0.15, 0.20]`` are commonly used as an empirical
+underestimation. When there are no peels, or no terminal value is non-zero, the
+metric is undefined and `NaN` is returned rather than an uninformative `0`. Values within ``[-0.15, 0.20]`` are commonly used as an empirical
 consistency bound for long-lived stocks (Hurtado-Ferro et al. 2015).
 
 # Inputs
@@ -40,7 +43,8 @@ function mohn_rho(
     length(terminal_peeled) == length(terminal_base) ||
         error("terminal_peeled and terminal_base must have equal lengths.")
     n = length(terminal_peeled)
-    n == 0 && return 0.0
+    # No peels is no evidence of absence of bias; 0.0 would read as "no bias".
+    n == 0 && return NaN
 
     total_rel = 0.0
     valid_count = 0
@@ -52,7 +56,56 @@ function mohn_rho(
             valid_count += 1
         end
     end
-    return valid_count > 0 ? (total_rel / valid_count) : 0.0
+    return valid_count > 0 ? (total_rel / valid_count) : NaN
+end
+
+"""
+    _fit_logistic_survey(years, removals, survey_index; survey_transition,
+                         r0, k0, b0_init, q0) -> NamedTuple
+
+Fit `(r, k, b0, q)` of the discrete Schaefer model to a survey index by
+least squares on log residuals. This is what makes a retrospective peel differ
+from the base run: each peel re-estimates the parameters from its truncated
+series instead of replaying the same recursion.
+
+Returns `(r, k, b0, q, converged, objective)`.
+"""
+function _fit_logistic_survey(
+    years::AbstractVector{<:Integer},
+    removals::AbstractVector{<:Real},
+    survey_index::AbstractVector{<:Real};
+    survey_transition::Integer = 0,
+    r0::Real = 0.35,
+    k0::Real = 100.0,
+    b0_init::Real = 80.0,
+    q0::Real = 1.0,
+)
+    length(survey_index) == length(years) || error(
+        "survey_index has $(length(survey_index)) entries for $(length(years)) years.")
+    all(>(0.0), survey_index) || error(
+        "survey_index must be strictly positive for a lognormal fit.")
+
+    lower = [log(1.0e-3), log(1.0), log(1.0e-3), log(1.0e-6)]
+    upper = [log(5.0), log(1.0e6), log(1.0e6), log(1.0e6)]
+    x0 = clamp.(log.([Float64(r0), Float64(k0), Float64(b0_init), Float64(q0)]),
+                lower .+ 1.0e-6, upper .- 1.0e-6)
+
+    function objective(x)
+        res = simulate_logistic_discrete(
+            years, removals;
+            r = exp(x[1]), k = exp(x[2]), b0 = exp(x[3]), q = exp(x[4]),
+            survey_transition = survey_transition,
+        )
+        pred = max.(res.survey_pred, 1.0e-12)
+        return sum(abs2, log.(pred) .- log.(survey_index))
+    end
+
+    opt = Optim.optimize(objective, lower, upper, x0,
+                         Optim.Fminbox(Optim.LBFGS()),
+                         Optim.Options(iterations = 1000))
+    θ = Optim.minimizer(opt)
+    return (r = exp(θ[1]), k = exp(θ[2]), b0 = exp(θ[3]), q = exp(θ[4]),
+            converged = Optim.converged(opt), objective = Optim.minimum(opt))
 end
 
 """
@@ -70,8 +123,10 @@ statistics.
 - `terminal_years::Vector{Int}`: Terminal year index for each truncated peel.
 - `terminal_biomass_peeled::Vector{Float64}`: Terminal biomass estimates from each peel.
 - `terminal_biomass_base::Vector{Float64}`: Base-model biomass estimates at those same years.
-- `rho_biomass::Float64`: Mohn's ``\\rho`` evaluated on stock biomass.
-- `rho_f::Float64`: Mohn's ``\\rho`` evaluated on fishing mortality or harvest rate.
+- `rho_biomass::Float64`: Mohn's ``\\rho`` evaluated on stock biomass (`NaN` when
+  undefined, e.g. when the peels were not re-estimated).
+- `rho_f::Float64`: Mohn's ``\\rho`` evaluated on fishing mortality or harvest rate
+  (`NaN` when undefined).
 """
 struct RetrospectiveResult
     peel_labels::Vector{String}
@@ -87,21 +142,35 @@ end
 
 """
     retrospective_analysis(years, removals; n_peels = 5, r = 0.35, k = 100.0,
-                           b0 = 80.0, q = 1.0, survey_transition = 0) -> RetrospectiveResult
+                           b0 = 80.0, q = 1.0, survey_transition = 0,
+                           survey_index = nothing) -> RetrospectiveResult
 
-Executes sequential retrospective peeling for a discrete logistic surplus production
-model by iteratively removing up to `n_peels` terminal years and evaluating Mohn's
-``\\rho`` on biomass and harvest rate.
+Sequential retrospective peeling for a discrete logistic surplus production
+model, evaluating Mohn's ``\\rho`` on biomass and harvest rate.
+
+Each peel truncates the terminal years. When `survey_index` is supplied (one
+strictly positive index per year), every peel **re-fits** `(r, k, b0, q)` to its
+truncated survey series with [`_fit_logistic_survey`](@ref) before projecting,
+so the peel is a genuinely different assessment and ``\\rho`` measures
+retrospective bias. Without a survey series the parameters stay fixed, every
+peel replays the base recursion exactly, and ``\\rho`` is undefined: the
+trajectories are still returned, but `rho_biomass` and `rho_f` are `NaN` and a
+warning is emitted.
 
 # Inputs
 - `years`: Vector of calendar years.
 - `removals`: Vector of annual catch removals.
-- `n_peels`: Number of sequential terminal-year truncations (must satisfy `n_peels < length(years) - 2`).
-- `r`, `k`, `b0`, `q`, `survey_transition`: Discrete logistic model parameters passed to
-  [`simulate_logistic_discrete`](@ref).
+- `n_peels`: Number of sequential terminal-year truncations (must satisfy
+  `n_peels < length(years) - 2`).
+- `r`, `k`, `b0`, `q`, `survey_transition`: Initial discrete logistic parameters
+  passed to [`simulate_logistic_discrete`](@ref); also the starting point of the
+  per-peel fit when `survey_index` is given.
+- `survey_index`: Optional observed survey index, one value per year. Required
+  for a defined Mohn's ``\\rho``.
 
 # Outputs
-- [`RetrospectiveResult`](@ref) containing peel trajectories and Mohn's ``\\rho`` diagnostics.
+- [`RetrospectiveResult`](@ref) containing peel trajectories and Mohn's
+  ``\\rho`` diagnostics (`NaN` when the peels were not re-estimated).
 """
 function retrospective_analysis(
     years::AbstractVector{<:Integer},
@@ -111,15 +180,34 @@ function retrospective_analysis(
     k::Real = 100.0,
     b0::Real = 80.0,
     q::Real = 1.0,
-    survey_transition::Integer = 0
+    survey_transition::Integer = 0,
+    survey_index::Union{Nothing, AbstractVector{<:Real}} = nothing
 )
     nt = length(years)
     n_peels < nt - 2 ||
         error("n_peels must be at least 2 years less than total assessment length.")
+    reestimate = !isnothing(survey_index)
+    reestimate && length(survey_index) != nt && error(
+        "survey_index has $(length(survey_index)) entries for $(nt) years.")
 
+    # Fixed parameters reproduce the base run exactly on every peel; fitted ones
+    # make each peel a separate assessment of its truncated series.
+    function peel_parameters(yrs, rems, sidx)
+        if reestimate
+            return _fit_logistic_survey(
+                yrs, rems, sidx;
+                survey_transition = survey_transition,
+                r0 = r, k0 = k, b0_init = b0, q0 = q,
+            )
+        end
+        return (r = Float64(r), k = Float64(k), b0 = Float64(b0), q = Float64(q))
+    end
+
+    base_pars = peel_parameters(years, removals, survey_index)
     base_res = simulate_logistic_discrete(
         years, removals;
-        r = r, k = k, b0 = b0, q = q, survey_transition = survey_transition
+        r = base_pars.r, k = base_pars.k, b0 = base_pars.b0, q = base_pars.q,
+        survey_transition = survey_transition
     )
 
     labels = ["Base (0)"]
@@ -137,10 +225,13 @@ function retrospective_analysis(
         sub_len = nt - p
         sub_years = years[1:sub_len]
         sub_removals = removals[1:sub_len]
+        sub_survey = reestimate ? collect(survey_index[1:sub_len]) : nothing
 
+        pars = peel_parameters(sub_years, sub_removals, sub_survey)
         peel_res = simulate_logistic_discrete(
             sub_years, sub_removals;
-            r = r, k = k, b0 = b0, q = q, survey_transition = survey_transition
+            r = pars.r, k = pars.k, b0 = pars.b0, q = pars.q,
+            survey_transition = survey_transition
         )
 
         push!(labels, "Peel -$p")
@@ -155,8 +246,13 @@ function retrospective_analysis(
         push!(term_f_base, base_res.harvest_rate[sub_len])
     end
 
-    rho_b = mohn_rho(term_b_peeled, term_b_base)
-    rho_f = mohn_rho(term_f_peeled, term_f_base)
+    if !reestimate
+        @warn "retrospective_analysis: no survey_index was given, so every peel " *
+              "replays the base recursion with fixed parameters and Mohn's rho is " *
+              "undefined (returned as NaN). Pass survey_index to re-estimate each peel."
+    end
+    rho_b = reestimate ? mohn_rho(term_b_peeled, term_b_base) : NaN
+    rho_f = reestimate ? mohn_rho(term_f_peeled, term_f_base) : NaN
 
     return RetrospectiveResult(
         labels, peel_yrs, b_trajs, f_trajs, term_yrs,
@@ -173,7 +269,7 @@ end
 Executes sequential retrospective peeling for ADAPT Virtual Population Analysis by
 iteratively truncating terminal columns of `catches` and `survey_index`, recalibrating
 terminal fishing mortalities via [`adapt_vpa`](@ref), and evaluating Mohn's ``\\rho`` on
-spawning biomass and mean fishing mortality.
+the numerical biomass proxy and mean fishing mortality.
 
 # Inputs
 - `catches`: Catch-at-age matrix `(nages, nyears)`.

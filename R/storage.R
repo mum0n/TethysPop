@@ -56,5 +56,6 @@ resolve_output_path = function(path, lakehouse_root = NULL) {
 # Detect absolute paths on both POSIX and Windows without relying on the
 # host platform.
 .is_absolute_path = function(path) {
-  grepl("^([A-Za-z]:[\\\\/]|/)", path)
+  # Drive letter, POSIX root, or a UNC path (two leading backslashes).
+  grepl("^([A-Za-z]:[\\\\/]|/)", path) | grepl("^\\\\\\\\", path)
 }

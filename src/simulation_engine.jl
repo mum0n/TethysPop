@@ -298,17 +298,27 @@ function projection_parameters(; n_groups::Integer,
     # `harvest_rate` defines the time axis: `fishing_mortality` must be aligned to the
     # same number of columns rather than being assumed to be a single column.
     n_cols = harvest_rate isa AbstractMatrix ? size(harvest_rate, 2) : 1
+    m_vec = _uniform(m, n)
+    all(x -> isfinite(x) && x >= 0.0, m_vec) || error(
+        "natural_mortality must be finite and non-negative, got $(m_vec).")
+    all(==(m_vec[1]), m_vec) || error(
+        "natural_mortality is a single rate per step; got per-group values $(m_vec).")
+    # u = 1 makes the backward projection divide by zero, and u > 1 makes the
+    # forward projection produce negative abundance.
+    hr_mat = _matrix(harvest_rate, n, n_cols)
+    all(x -> isfinite(x) && 0.0 <= x < 1.0, hr_mat) || error(
+        "harvest_rate must be finite and lie in [0, 1), got $(hr_mat).")
     return BiologicalParameters(
         n,
         _uniform(weights, n),
         _uniform(maturity, n),
         _uniform(fertility, n),
-        m,
+        m_vec[1],
         _uniform(advance, n),
         _uniform(retention, n),
         sel,
         _matrix(fishing_mortality, n, n_cols),
-        _matrix(harvest_rate, n, n_cols),
+        hr_mat,
         _uniform(initial_numbers, n),
         src
     )
@@ -1272,7 +1282,7 @@ Every draw must share the same group count and harvest-rate column count, so the
 is a rectangular stack. Mismatched shapes are rejected at save time.
 """
 function save_ensemble(zarr_dir::AbstractString, ensemble::ParameterEnsemble)
-    zarr_path = TethysPop._resolve_zarr_output_path(zarr_dir)
+    zarr_path = _resolve_zarr_output_path(zarr_dir)
     isempty(ensemble.draws) && error("Cannot save an empty ensemble.")
     ref = ensemble.draws[1]
     ng = ref.n_groups
@@ -1367,7 +1377,9 @@ end
 Write `arr` as a dataset in the Zarr store at `path`.
 """
 function _zput(path::AbstractString, name::AbstractString, arr::AbstractArray)
-    out_arr = arr isa AbstractArray{Float64} ? Float32.(arr) : arr
+    # Keep the element type: the earlier Float64 -> Float32 downcast made
+    # parameter-ensemble archives lossy without documenting it.
+    out_arr = arr
     comp = eltype(out_arr) <: AbstractString ?
            Zarr.ZstdCompressor(; level = 7) :
            Zarr.BloscCompressor(; cname = "zstd", clevel = 7, shuffle = 1)
@@ -1405,7 +1417,7 @@ malformed archive is rejected with a message naming the draw and field, so a cor
 store cannot silently produce a plausible but wrong projection.
 """
 function load_ensemble(path::AbstractString; n_draws::Integer = 0)
-    path = TethysPop._resolve_zarr_output_path(path)
+    path = _resolve_zarr_output_path(path)
     isdir(path) || error("Ensemble archive not found: $path")
     manifest_path = joinpath(path, "ensemble_attrs.json")
     isfile(manifest_path) ||

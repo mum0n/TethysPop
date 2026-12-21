@@ -16,6 +16,8 @@ Container for size composition (length frequency) observations.
 - `n_fish::Int`: Total number of fish measured.
 - `fleet::Int`: Fleet/survey index.
 - `year::Int`: Year of observation.
+- `size_weights::Vector{Float64}`: Per-bin weights applied to the predicted
+  proportions before normalization (empty means unweighted).
 """
 struct SizeCompositionData
     lengths::Vector{Float64}
@@ -87,6 +89,18 @@ function bin_lengths(lengths::AbstractVector{<:Real}, bin_edges::AbstractVector{
         end
     end
     return counts
+end
+
+"""
+    size_midpoints(sc::SizeCompositionData) -> Vector{Float64}
+
+Midpoint length of every size bin, from `bin_edges`.
+"""
+function size_midpoints(sc::SizeCompositionData)
+    n = length(sc.counts)
+    length(sc.bin_edges) == n + 1 || error(
+        "bin_edges has $(length(sc.bin_edges)) edges for $(n) size bins.")
+    return [(sc.bin_edges[i] + sc.bin_edges[i + 1]) / 2.0 for i in 1:n]
 end
 
 """

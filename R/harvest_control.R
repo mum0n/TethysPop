@@ -59,6 +59,11 @@ apply_tac_stabilizer = function(tac_target, tac_prev, max_decrease = 0.15,
   if (max_decrease < 0 || max_increase < 0) {
     stop("max_decrease and max_increase must be non-negative")
   }
+  # With no previous TAC there is nothing to stabilize against; the Julia
+  # version applies the target directly.
+  if (tac_prev <= 0) {
+    return(tac_target)
+  }
   upper = min(tac_prev * (1 + max_increase), tac_target)
   if (!is.null(biomass) && !is.null(blim) && biomass < blim) {
     return(upper)

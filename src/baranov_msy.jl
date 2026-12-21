@@ -89,7 +89,7 @@ Container for equilibrium and reference point quantities. All vectors are per ge
 - `umsy::Float64`: exploitation rate at MSY
 - `spr_msy::Float64`: spawning potential ratio at MSY
 - `re::Float64`: equilibrium recruitment at MSY
-- `be::Float64`: biomass in the absence of fishing for the year of MSY
+- `be::Float64`: unfished spawning biomass at the MSY recruitment level, `re·φ_e`
 """
 struct MSYEquilibrium
     bo::Float64
@@ -147,7 +147,10 @@ function _equilibrium_primal(fe::AbstractVector{<:Real}, ro::Real, h::Real, m::R
     re = if rec_type == 1
         ro * (kappa - phie / phif) / (kappa - 1.0)
     elseif rec_type == 2
-        ro * (1.0 - log(phie / phif) / log(kappa))
+        # Equilibrium of R = s0 S exp(-βS): 1 = κ·SPR·exp(-R·SPR·log κ / R0),
+        # so R = R0·log(κ·SPR)/(SPR·log κ). The earlier form omitted 1/SPR.
+        spr = phif / phie
+        ro * log(kappa * spr) / (spr * log(kappa))
     else
         error("Unknown recruitment model $rec_type.")
     end
@@ -223,7 +226,10 @@ function calc_reference_points(m::StockModel, mort, log_sel, theta::AbstractVect
     # using the shared Newton-Raphson vector solver.
     f_lower_msy = 1.0e-5
     f_upper_msy = 300.0
-    tol_msy = 1.0e-9
+    # 1e-8, not 1e-9: the equilibrium yield gradient is a sum of O(1) terms with
+    # cancellation, and its double-precision floor is ~1e-9. The silverhake fit
+    # stalled at 1.9e-9 after 300 iterations, i.e. converged to machine precision.
+    tol_msy = 1.0e-8
     max_iter_msy = 300
 
     function msy_residual(f::AbstractVector{<:Real})
@@ -276,6 +282,8 @@ function calc_reference_points(m::StockModel, mort, log_sel, theta::AbstractVect
 
     return MSYEquilibrium(
         eq_msy.bo, eq_msy.be, fmsy, fall, eq_msy.ye,
-        umsy, eq_msy.spr, eq_msy.re, eq_msy.be
+        # `be` is the unfished spawning biomass at the MSY recruitment level;
+        # it used to receive `eq_msy.be` again, making it equal to `bmsy`.
+        umsy, eq_msy.spr, eq_msy.re, eq_msy.re * eq_msy.phie
     )
 end

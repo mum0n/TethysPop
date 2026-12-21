@@ -42,6 +42,11 @@ using .DelayDifferential
 using .Empirical
 using .Management
 using .StockSynthesis
+# These three are re-exported below; without the `using`, the export statements
+# would name bindings that do not exist in this module.
+using .InferenceBridge
+using .StageMatrix
+using .PerRecruit
 
 # Re-export submodules for namespaced access
 export StatisticalCatchAtAge

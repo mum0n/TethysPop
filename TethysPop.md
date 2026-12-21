@@ -30,7 +30,7 @@ abstract: |
   consolidates the mathematical formulation, analytical assumptions,
   implementation, and workflow of each model class, with references and
   demonstration figures.
-keyword: |
+keywords: |
   Keywords: fisheries stock assessment; surplus production; statistical
   catch-at-age; virtual population analysis; delay differential equations;
   stage matrix models; per-recruit analysis; harvest control rules;
@@ -54,7 +54,7 @@ TethysPop.jl organizes these representations as independent model classes that s
 
 The model classes are grouped by the demographic resolution they provide. Aggregate biomass dynamics (discrete and continuous surplus production) treat the population as a single extensive state variable. Cohort analysis and virtual population analysis reconstruct historical abundance backward from catch-at-age. Statistical catch-at-age and stock synthesis propagate parameterized structure forward through the Baranov catch equation. Stage matrix models and per-recruit analysis provide closed-form demographic and per-cohort summaries. Delay-difference and delay differential models resolve developmental lags. Empirical estimators, harvest control rules, and management strategy evaluation support data-poor diagnosis and closed-loop management. A unified inference bridge and simulation engine couple all of these to maximum a posteriori, Hamiltonian Monte Carlo, and variational estimation, and to deterministic, agent-based, and Gillespie stochastic projection.
 
-The package is implemented in Julia [@Bezanson_et_al_2017] and depends on the foundational geospatial, storage, and partitioning layer of the ecosystem, Tethys.jl [@Choi2026Tethys]. Visualization of partitions and diagnostics is provided by TethysPlots.jl [@Choi2026TethysPlots]. The remainder of this paper presents each model class in turn, then the shared data model, inference substrate, and reproducibility workflow.
+The package is implemented in Julia [@Bezanson_et_al_2017] and depends on the foundational geospatial, storage, and partitioning layer of the ecosystem, Tethys.jl [@Choi2026Tethys]. Publication figures for partitions and diagnostics are provided by TethysPlots.jl [@Choi2026TethysPlots], while in-package terminal diagnostics use UnicodePlots. The remainder of this paper presents each model class in turn, then the shared data model, inference substrate, and reproducibility workflow.
 
 # Software architecture
 
@@ -339,7 +339,7 @@ R_t = \frac{4hR_0S_{t-1}}{S_0(1-h) + S_{t-1}(5h-1)}
 \exp\left(\omega_t - \frac{\sigma_R^2}{2}\right),
 $$
 
-where $S_t = \sum_a N_{t,a}w_{t,a}m_a$ is spawning stock biomass and $\omega_t$ are annual recruitment anomalies. The Goodyear compensation ratio is $\kappa = 4h/(1-h)$ for Beverton--Holt [@Myers_et_al_1999]. Length-at-age follows von Bertalanffy growth [@von_Bertalanffy_1938], $l_a = L_\infty(1 - e^{-k(a - t_0)})$, mean weight-at-age is $w_a = a l_a^b$, and maturity is $m_a = \mathrm{plogis}(a; a_h, g_h)$. A Ricker form is also available through `rec_type = 2`.
+where $S_t = \sum_a N_{t,a}w_{t,a}m_a$ is spawning stock biomass and $\omega_t$ are annual recruitment anomalies. The Goodyear compensation ratio is $\kappa = 4h/(1-h)$ for Beverton--Holt [@Myers_et_al_1999]. Length-at-age follows von Bertalanffy growth [@von_Bertalanffy_1938], $l_a = L_\infty(1 - e^{-k(a - t_0)})$, mean weight-at-age is $w_a = \alpha\, l_a^{\beta}$ (the allometric coefficients stored as `a`, `b` in `StockData`), and maturity is $m_a = \mathrm{plogis}(a; a_h, g_h)$. A Ricker form is also available through `rec_type = 2`.
 
 ## Objective function and likelihoods
 
@@ -411,20 +411,22 @@ The `TethysPop.StageMatrix` submodule implements a Lefkovitch stage-classified p
 
 $$
 \mathbf{N}_{t+1} = \mathbf{A}\mathbf{N}_t, \qquad
-A_{1,k} = f_k, \quad A_{k,k} = r_k, \quad A_{k+1,k} = a_k.
+A_{1,k} = f_k, \quad A_{k,k} = s_k r_k, \quad A_{k+1,k} = s_k g_k,
 $$
 
-Given survival, an individual either advances or stays, so $a_k + r_k = 1$ for every stage; unallocated mass would otherwise be removed implicitly. The same matrix is the single definition used by the deterministic projection, the demographic analysis, the Bayesian model, and every representation in `SimulationEngine`; nothing is re-derived elsewhere.
+where $s_k$ is within-stage survival, and $r_k$ and $g_k$ are the retention and advancement probabilities *given survival*. Because a survivor either advances or stays, $r_k + g_k \le 1$ (equality when every survivor is accounted for); the column sum of $\mathbf{A}$ is then $s_k$ plus any fertility in the first row. The same matrix is the single definition used by the deterministic projection, the demographic analysis, the Bayesian model, and every representation in `SimulationEngine`; nothing is re-derived elsewhere.
 
 The demographic analysis is closed-form and requires no estimation. The dominant eigenvalue gives the asymptotic growth rate $\lambda$, the stable stage distribution and reproductive value follow from `LinearAlgebra.eigen`, and the net reproductive rate $R_0$, generation time $T$, and elasticities identify which elements have the largest proportional influence on $\lambda$ [@Caswell_2001]:
 
 $$
 R_0 = \mathbf{f}^{\mathsf{T}}(\mathbf{I} - \mathbf{T})^{-1}\mathbf{e}_1,
 \qquad
-T = \frac{\log R_0}{\log \lambda},
+T_g = \frac{\log R_0}{\log \lambda},
 \qquad
-e_{ij} = \frac{A_{ij}}{\lambda}\frac{v_i w_j}{\mathbf{v}^{\mathsf{T}}\mathbf{w}}.
+e_{ij} = \frac{A_{ij}}{\lambda}\frac{v_i w_j}{\mathbf{v}^{\mathsf{T}}\mathbf{w}},
 $$
+
+where $\mathbf{f}$ is the fertility vector, $\mathbf{T}$ is the within-generation transfer matrix (the projection matrix with reproduction removed from its first row), and $T_g$ is the mean generation time. $\mathbf{T}$ and $T_g$ are distinct quantities and are no longer both written $T$.
 
 The submodule exposes `StageMatrixConfig`, `StageMatrixResult`, `load_stage_matrix_config`, `build_projection_matrix`, `project_stage_matrix`, `net_reproductive_rate`, `generation_time`, `stable_stage_distribution`, `reproductive_value`, `stage_elasticities`, and `bayesian_stage_matrix_model`.
 
@@ -507,7 +509,7 @@ Weaknesses: cannot represent age-specific selectivity or age-varying fishing mor
 
 # Delay differential equations (multi-stage)
 
-The multi-stage continuous delay differential equation model resolves sex- and instar structure, developmental and maternal reproductive lags, and non-stationary viable habitat area [@Choi_2023_snowcrab]. Its stage and lag structure is informed by snow crab life-history studies [@Comeau_Conan_1992; @Comeau_et_al_1998; @Foyle_et_al_1989; @Kuhn_Choi_2011; @Sainte_Marie_1993; @Sainte_Marie_Hazel_1992; @Sainte_Marie_Lafrance_2002] and regional assessment work [@Choi_2011; @Choi_2020; @Choi_2022]. The population is partitioned into six compartments---five male classes (instars 9 through 13+) and mature reproductive females---coupled to time-varying viable habitat area. Each state variable is normalized by its baseline carrying capacity $K_i$ to form the dimensionless vector $\mathbf{u}$. Stage-specific mortality decomposes into first-order background decay and second-order density-dependent loss scaled inversely by normalized viable habitat surface area $H_{i,t} = V_{i,t}/\max_t(V_{i,t}) \in (0,1]$:
+The multi-stage continuous delay differential equation model resolves sex- and instar structure, developmental and maternal reproductive lags, and non-stationary viable habitat area [@Choi_2023_snowcrab]. Its stage and lag structure is informed by snow crab life-history studies [@Comeau_Conan_1992; @Comeau_et_al_1998; @Foyle_et_al_1989; @Kuhn_Choi_2011; @Sainte_Marie_1993; @Sainte_Marie_Hazel_1992; @Sainte_Marie_Lafrance_2002] and regional assessment work [@Choi_2011; @Choi_2020; @Choi_2022]. The population is partitioned into six compartments, ordered from the terminal class to the youngest: $u_1$ legal males (instar 13+), $u_2$ instar 12, $u_3$ instar 11, $u_4$ instar 10, $u_5$ instar 9, and $u_6$ mature reproductive females. They are coupled to time-varying viable habitat area, and each state variable is normalized by its baseline carrying capacity $K_i$ to form the dimensionless vector $\mathbf{u}$. Stage-specific mortality decomposes into first-order background decay and second-order density-dependent loss scaled inversely by normalized viable habitat surface area $H_{i,t} = V_{i,t}/\max_t(V_{i,t}) \in (0,1]$:
 
 $$
 w_{i,t} = \omega_i u_{i,t} + \psi_i \frac{u_{i,t}^2}{H_{i,t}}.
@@ -517,16 +519,16 @@ The coupled six-stage system is
 
 $$
 \begin{aligned}
-\frac{\mathrm{d}u_1}{\mathrm{d}t} &= v_{21}u_{2,t-1}a_{21} - w_{1,t} - \mathrm{Landings}_t\,K_{1,t}^{-1} \\
-\frac{\mathrm{d}u_2}{\mathrm{d}t} &= v_{32}u_{3,t-1}a_{32} - v_{21}u_{2,t-1} - w_{2,t} \\
-\frac{\mathrm{d}u_3}{\mathrm{d}t} &= v_{43}u_{4,t-1}a_{43} - v_{32}u_{3,t-1} - w_{3,t} \\
-\frac{\mathrm{d}u_4}{\mathrm{d}t} &= v_{54}u_{5,t-1}a_{54} - v_{43}u_{4,t-1} - w_{4,t} \\
-\frac{\mathrm{d}u_5}{\mathrm{d}t} &= b_5 u_{6,t-8}a_{56} - v_{54}u_{5,t-1} - w_{5,t} \\
-\frac{\mathrm{d}u_6}{\mathrm{d}t} &= b_6 u_{6,t-8} - w_{6,t},
+\frac{\mathrm{d}u_1}{\mathrm{d}t} &= v_1 \frac{K_2}{K_1} u_2(t-1) - w_{1,t} - \frac{L_t}{K_1} \\
+\frac{\mathrm{d}u_2}{\mathrm{d}t} &= v_2 \frac{K_3}{K_2} u_3(t-1) - v_1 u_2(t) - w_{2,t} \\
+\frac{\mathrm{d}u_3}{\mathrm{d}t} &= v_3 \frac{K_4}{K_3} u_4(t-1) - v_2 u_3(t) - w_{3,t} \\
+\frac{\mathrm{d}u_4}{\mathrm{d}t} &= v_4 \frac{K_5}{K_4} u_5(t-1) - v_3 u_4(t) - w_{4,t} \\
+\frac{\mathrm{d}u_5}{\mathrm{d}t} &= \frac{K_6}{K_5}\sum_{\ell} b_{5,\ell}\, u_6(t-\ell) - v_4 u_5(t) - w_{5,t} \\
+\frac{\mathrm{d}u_6}{\mathrm{d}t} &= \sum_{\ell} b_{6,\ell}\, u_6(t-\ell) - w_{6,t},
 \end{aligned}
 $$
 
-where $v_{ij}$ are moult transition rates with developmental lags, $b_i$ are lagged maternal recruitment rates driven by mature female abundance from $\tau \approx 8$ years prior, and commercial landings act as an external deterministic sink on the legal male compartment. The submodule exposes `DdeModelConfig`, `load_dde_config`, `dde_derivatives`, `simulate_dde_system`, and `bayesian_delay_differential_model`. Continuous cubic Hermite interpolation reconstructs lagged state histories between grid steps to prevent phase drift.
+where $u_i(t-1)$ is the one-year lagged state driving moult influx while losses act on the current state, $K_i$ is each stage's carrying capacity (the $K_{i+1}/K_i$ ratios follow from $u_i = N_i/K_i$), $v_i$ are moult transition rates, $b_{i,\ell}$ are maternal recruitment weights over the configured maturation lags $\ell$ (7--9 years), and commercial landings $L_t$ act as an external deterministic sink on the legal male compartment. The submodule exposes `DdeModelConfig`, `load_dde_config`, `dde_derivatives`, `simulate_dde_system`, and `bayesian_delay_differential_model`. Continuous cubic Hermite interpolation reconstructs lagged state histories between grid steps to prevent phase drift.
 
 ## Fishery footprint
 
@@ -553,7 +555,7 @@ The `TethysPop.Empirical` submodule provides non-parametric and linear regressio
 $$
 S = \frac{\bar{T}}{1 + \bar{T} - 1/n},
 \qquad
-\widehat{\mathrm{Var}}(S) = S\left(S - \frac{\bar{T}-1}{n + \bar{T} - 1}\right),
+\widehat{\mathrm{Var}}(S) = S\left(S - \frac{\bar{T}-1/n}{1 + \bar{T} - 2/n}\right),
 \qquad
 Z = -\log(S).
 $$
@@ -638,7 +640,7 @@ No likelihood is re-implemented per engine. The optimization and state-space com
 
 ## Simulation engine
 
-The `TethysPop.SimulationEngine` submodule provides forward and backward projection from an arbitrary time slice, driven by the estimated parameters of any model, in two interchangeable representations. In the agent-based representation each group (age class, life stage, cohort, or gear) is an agent whose per-step transition is the producing model's own forward recursion. In the reaction-network representation each group is a species, and recruitment, advancement, retention, natural mortality, and fishing removals are reactions simulated with a time-binned Gillespie stochastic simulation algorithm compiled by Catalyst.jl and executed by JumpProcesses.jl [@Gillespie_1992; @Rackauckas_Nie_2017]. Parameters may come from a point estimate or from posterior draws, so the same engine runs a best-estimate projection and a full uncertainty propagation with no change at the call site. Posterior ensembles are saved and replayed so uncertainty enters the transition at every step rather than being resolved once at the start.
+The `TethysPop.SimulationEngine` submodule provides forward and backward projection from an arbitrary time slice, driven by the estimated parameters of any model, as a closed-form mean-field recursion plus two interchangeable stochastic representations. In the agent-based representation each group (age class, life stage, cohort, or gear) is an agent whose per-step transition is the producing model's own forward recursion. In the reaction-network representation each group is a species, and recruitment, advancement, retention, natural mortality, and fishing removals are reactions simulated with a time-binned Gillespie stochastic simulation algorithm compiled by Catalyst.jl and executed by JumpProcesses.jl [@Gillespie_1992; @Rackauckas_Nie_2017]. Parameters may come from a point estimate or from posterior draws, so the same engine runs a best-estimate projection and a full uncertainty propagation with no change at the call site. Posterior ensembles are saved and replayed so uncertainty enters the transition at every step rather than being resolved once at the start.
 
 The agent and closed-form representations do not coincide beyond leading order, and the residual gap does not shrink with more agents: with compounding Poisson recruitment the mean of the compounded process is not the process at its mean (Jensen's inequality). The closed form is the correct mean-field projection; the agent representation is the one that carries realized demographic variance.
 
@@ -682,6 +684,11 @@ Generated assessment reports, trajectory tables, state stores, and posterior ens
 The model classes form a resolution hierarchy rather than competing alternatives. Aggregate surplus production is the lowest-resolution representation, appropriate when only an index and catch are available; its equilibrium reference points are closed-form but assume a stationary, well-mixed pool. Cohort analysis and VPA reconstruct historical structure backward from catch-at-age without a forward model. Statistical catch-at-age and stock synthesis propagate structure forward through the Baranov equation and are the highest-resolution age- and size-structured representations. Stage matrix models provide closed-form demographic summaries for stage-classified populations. Per-recruit analysis summarizes a single cohort's lifetime contribution. Delay-difference and delay differential models resolve developmental lags that annual-step and aggregate models cannot represent, and the delay differential model introduces the non-stationary fishery footprint as an exploitation metric that remains well defined when equilibrium reference points do not exist.
 
 The shared substrate---typed TOML configuration that raises on missing keys, a common root solver, a single inference bridge exposing MAP/NUTS/ADVI from one model specification, and a simulation engine coupling deterministic, agent-based, and Gillespie representations---keeps these classes internally consistent. The choice among them should follow the data available and the management question posed, not a preference for a particular formulation.
+
+# References
+
+::: {#refs}
+:::
 
 # Nomenclature
 

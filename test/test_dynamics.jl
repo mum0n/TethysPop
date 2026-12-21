@@ -142,11 +142,20 @@ using Random
     @test s_log[:k] > 0.0
     @test s_log[:r] > 0.0
 
-    # Retrospective Pattern Analysis
-    retro_bio = retrospective_analysis(years, removals; n_peels = 4, r = 0.4, k = 100.0)
+    # Retrospective Pattern Analysis. Peels are re-fitted to the truncated
+    # survey series, so rho is a real diagnostic rather than a replay of the base run.
+    survey_retro = res.biomass_post .+ 1.0
+    retro_bio = retrospective_analysis(years, removals; n_peels = 4, r = 0.4, k = 100.0,
+                                       survey_index = survey_retro)
     @test length(retro_bio.peel_labels) == 5
     @test length(retro_bio.terminal_biomass_peeled) == 4
+    @test isfinite(retro_bio.rho_biomass)
     @test -1.0 <= retro_bio.rho_biomass <= 1.0
+
+    # Without a survey series there is nothing to re-estimate: rho is undefined.
+    retro_fixed = @test_logs (:warn, r"no survey_index") retrospective_analysis(
+        years, removals; n_peels = 2, r = 0.4, k = 100.0)
+    @test isnan(retro_fixed.rho_biomass)
 
     p_retro = plot_retrospective(retro_bio)
     @test p_retro isa UnicodePlots.Plot

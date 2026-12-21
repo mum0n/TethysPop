@@ -59,7 +59,11 @@ function load_dde_config(path::AbstractString)
     d = Config.require_section(cfg, "dde", path)
     where = "$path section [dde]"
     n = Config.load_int(d, "num_stages", where)
-    n >= 2 || error("'num_stages' in $where must be at least 2, got $n.")
+    # `dde_derivatives` is written for the six compartments (five male classes
+    # and mature females); other counts either index out of bounds or freeze
+    # silently.
+    n == 6 || error("'num_stages' in $where must be 6 (five male stages plus " *
+                    "mature females), got $n.")
 
     k = Config.load_reals(d, "k_carrying_capacity", where)
     dmort = Config.load_reals(d, "natural_mortality", where)
@@ -68,6 +72,11 @@ function load_dde_config(path::AbstractString)
     v = Config.load_reals(d, "transition_rates", where)
     b5 = Config.load_reals(d, "reproduction_weights_m", where)
     b6 = Config.load_reals(d, "reproduction_weights_f", where)
+    length(v) == 4 || error(
+        "'transition_rates' in $where must have 4 entries (stages 5 -> 1), got $(length(v)).")
+    length(lags) == length(b5) == length(b6) || error(
+        "'lags', 'reproduction_weights_m' and 'reproduction_weights_f' in $where " *
+        "must have equal length, got $(length(lags)), $(length(b5)), $(length(b6)).")
 
     for (nm, s) in (("k_carrying_capacity", k), ("natural_mortality", dmort),
                     ("density_mortality", ddens))

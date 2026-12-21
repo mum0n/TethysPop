@@ -16,6 +16,9 @@ the call site.
 """
 module SimulationEngine
 
+# The Zarr path resolver lives in the parent module (src/storage.jl).
+import .._resolve_zarr_output_path
+
 include("simulation_engine.jl")
 
 end # module SimulationEngine

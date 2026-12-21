@@ -78,12 +78,9 @@ using ForwardDiff
         # Function with root but no sign change in bracket (tangent)
         f_tangent(x) = (x - 2.0)^2
         # Bisection would fail; secant should find it
-        try
-            r = TethysPop.Solvers.solve_scalar_root(f_tangent, 2.0; lower = 0.0, upper = 5.0)
-            @test isapprox(r, 2.0, atol = 1e-6)
-        catch e
-            @test true
-        end
+        # No try/catch: a solver exception is exactly the failure this test exists to catch.
+        r = TethysPop.Solvers.solve_scalar_root(f_tangent, 2.0; lower = 0.0, upper = 5.0)
+        @test isapprox(r, 2.0, atol = 1e-6)
 
         # Normal case: sign change in bracket
         f_normal(x) = x - 3.0
@@ -98,7 +95,15 @@ using ForwardDiff
         x_uniform = collect(range(0.0, 1.0, length = 5))
         y = [1.0, 2.0, 1.5, 3.0, 2.5]
         s = TethysPop.StatisticalCatchAtAge.CubicSpline(x_uniform, y)
-        @test s(0.5) isa Real
+        # A spline interpolates its knots exactly.
+        for (xi, yi) in zip(x_uniform, y)
+            @test isapprox(s(xi), yi; atol = 1e-10)
+        end
+        # The boundary condition is flat (zero end slopes), so a constant is
+        # reproduced exactly; a non-constant linear function is not, by design.
+        s_const = TethysPop.StatisticalCatchAtAge.CubicSpline(
+            x_uniform, fill(3.0, length(x_uniform)))
+        @test isapprox(s_const(0.37), 3.0; atol = 1e-12)
 
         # Non-uniform should error
         x_nonuniform = [0.0, 0.2, 0.5, 0.9, 1.0]

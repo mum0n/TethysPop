@@ -1,4 +1,7 @@
-using Tethys
+# `import`, not `using`: Tethys exports `load_dataset`, which is also the
+# assessment loader exported by StatisticalCatchAtAge. Importing only the module
+# keeps this name unambiguous for `export load_dataset` in TethysPop.
+import Tethys
 
 """
     resolve_output_path(path::AbstractString) -> String

@@ -117,7 +117,8 @@ For each row `t`, observed `o` and predicted `p` proportions are normalised and
 pooled with [`pool_age_bins`](@ref). Residuals are
 `ν_{t,a} = log o_{t,a} - log p_{t,a} - mean_a(log o_{t,·} - log p_{t,·})`.
 With `D = Σ_t (n_t - 1)` the MLE of the variance is `τ̂² = Σ ν² / D` and the
-concentrated likelihood is `D log τ̂²`. Returns the residual matrix `ν` (zeros in
+concentrated negative log-likelihood is `(D/2) log τ̂²` (the Gaussian form
+`(D/2) log(2π τ̂²) + D/2` without its constants). Returns the residual matrix `ν` (zeros in
 pooled cells) and `τ̂²`.
 """
 function dmvlogistic(O::AbstractMatrix, P::AbstractMatrix{T}, minp::Real) where {T}
@@ -134,7 +135,9 @@ function dmvlogistic(O::AbstractMatrix, P::AbstractMatrix{T}, minp::Real) where 
     end
     df > 0 || error("dmvlogistic: no degrees of freedom (every row has one bin).")
     tau2 = sum(abs2, nu) / df
-    return df * log(tau2), nu, primal(tau2)
+    # (D/2) log(tau2), not D log(tau2): the latter is twice the concentrated NLL
+    # and doubled the age-composition weight in the objective.
+    return 0.5 * df * log(tau2), nu, primal(tau2)
 end
 
 """
@@ -157,7 +160,11 @@ function dmultinom_pooled(O::AbstractMatrix, P::AbstractMatrix{T}, minp::Real;
         oo = O[i, :] ./ ntot
         pp = P[i, :] ./ sum(P[i, :])
         o1, p1, bins = pool_age_bins(oo, pp, minp)
-        r = (o1 .- p1) ./ sqrt.(p1 .* (1 .- p1) ./ nsamp)
+        # A bin with p = 0 or 1 has zero binomial variance; its Pearson residual
+        # is undefined, so it is reported as zero rather than NaN.
+        denom = sqrt.(p1 .* (1 .- p1) ./ nsamp)
+        r = [denom[j] > 0.0 ? (o1[j] - p1[j]) / denom[j] : 0.0
+             for j in eachindex(o1)]
         nu[i, bins] .= r
         append!(absres, abs.(primal(r)))
         nll += sum(nsamp .* o1 .* (log.(o1) .- log.(p1)))

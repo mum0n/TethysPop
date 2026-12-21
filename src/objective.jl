@@ -72,7 +72,8 @@ function objective_function(m::StockModel, x::AbstractVector{T}, ctx::PhaseConte
     # Catch negative log-likelihood (by gear)
     sig_c = ctx.last_phase ? misc.sig_c_last : misc.sig_c_early
     nll_catch = zeros(T, ng)
-    if is_active(m.layout.log_ft_pars.phase[1], ctx)
+    if !isempty(m.layout.log_ft_pars.phase) &&
+       is_active(m.layout.log_ft_pars.phase[1], ctx)
         for k in 1:ng
             for t in 1:m.ny
                 if m.data.obs_ct[k, t] > 0

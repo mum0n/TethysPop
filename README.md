@@ -29,7 +29,7 @@ using TethysPop
 # Statistical Catch-at-Age assessment
 model = StockModel("data/silverhake")
 result = fit(model; verbose = true)
-ref_points = calc_reference_points(model, result.x)
+ref_points = result.ref_points          # MSYEquilibrium from the fitted parameters
 risk_table = decision_table(model, result.x)
 
 # Discrete logistic surplus production

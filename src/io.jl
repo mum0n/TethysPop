@@ -281,11 +281,26 @@ function load_dataset(dir::AbstractString)
     isfile(catch_file) || error("Catches file not found: $catch_file")
     catch_lines = filter(!isempty, strip.(readlines(catch_file)))
     nyears = nyr - syr + 1
+    # A short file used to leave the tail of `obs_ct` as uninitialised memory.
+    length(catch_lines) - 1 == nyears || error(
+        "catches.csv has $(length(catch_lines) - 1) data rows, but the assessment " *
+        "spans $(nyears) years ($(syr)-$(nyr)).")
     obs_ct = Matrix{Float64}(undef, ngear, nyears)
     for (t, line) in enumerate(catch_lines[2:end])
         tokens = split(line, ',')
         for g in 1:ngear
             obs_ct[g, t] = parse(Float64, tokens[g + 1])
+        end
+    end
+    # The allocation drives reference points and projections. If it gives a
+    # fleet a share while the catch record shows none, the two disagree.
+    gear_totals = vec(sum(obs_ct; dims = 2))
+    if sum(gear_totals) > 0.0
+        for g in 1:min(ngear, length(allocation))
+            if allocation[g] > 0.0 && gear_totals[g] == 0.0
+                @warn "[$dir] allocation gives fleet $(g) a positive share, but " *
+                      "catches.csv records no catch for it."
+            end
         end
     end
 
@@ -301,7 +316,7 @@ function load_dataset(dir::AbstractString)
         s_gear = Int[]
         s_wt = Float64[]
         s_timing = Float64[]
-        s_type = 2
+        s_type = nothing
         for line in s_lines[2:end]
             toks = split(line, ',')
             push!(s_yrs, parse(Int, toks[1]))
@@ -309,7 +324,18 @@ function load_dataset(dir::AbstractString)
             push!(s_gear, parse(Int, toks[3]))
             push!(s_wt, parse(Float64, toks[4]))
             push!(s_timing, parse(Float64, toks[5]))
-            s_type = parse(Int, toks[6])
+            typ = parse(Int, toks[6])
+            if s_type === nothing
+                s_type = typ
+            elseif typ != s_type
+                error("survey_series_$(s_idx).csv mixes survey_type values " *
+                      "$(s_type) and $(typ); SurveySeries stores one type. Split the file.")
+            end
+        end
+        isempty(s_yrs) && error("survey_series_$(s_idx).csv has no data rows.")
+        if maximum(s_yrs) < nyr
+            @warn "survey_series_$(s_idx).csv ends at $(maximum(s_yrs)), before the " *
+                  "terminal assessment year $(nyr); the last years have no index from it."
         end
         push!(surveys, SurveySeries(s_yrs, s_idx_val, s_gear, s_wt, s_timing, s_type))
         s_idx += 1
@@ -333,8 +359,14 @@ function load_dataset(dir::AbstractString)
             row_vals = [parse(Float64, toks[2 + a]) for a in 1:n_ages]
             push!(ac_mat_rows, row_vals)
         end
-        obs_mat = isempty(ac_mat_rows) ? Matrix{Float64}(undef, 0, n_ages) :
-                  reduce(vcat, [transpose(r) for r in ac_mat_rows])
+        if isempty(ac_mat_rows)
+            # A header-only file contributes nothing; keeping an empty series
+            # would look like usable age-composition data downstream.
+            @warn "agecomp_series_$(ac_idx).csv has no data rows; skipping it."
+            ac_idx += 1
+            continue
+        end
+        obs_mat = reduce(vcat, [transpose(r) for r in ac_mat_rows])
         push!(agecomps, AgeCompSeries(ac_yrs, ac_gear, sage, nage, obs_mat))
         ac_idx += 1
     end
@@ -346,7 +378,11 @@ function load_dataset(dir::AbstractString)
         n_cols = nage - sage + 2
         wt_rows = Vector{Float64}[]
         for line in wt_lines[2:end]
-            push!(wt_rows, parse.(Float64, split(line, ',')))
+            row = parse.(Float64, split(line, ','))
+            length(row) == n_cols || error(
+                "weight_at_age.csv rows must have $(n_cols) columns " *
+                "(year plus ages $(sage)-$(nage)); got $(length(row)).")
+            push!(wt_rows, row)
         end
         isempty(wt_rows) ? Matrix{Float64}(undef, 0, n_cols) :
         reduce(vcat, [transpose(r) for r in wt_rows])
@@ -362,25 +398,18 @@ function load_dataset(dir::AbstractString)
         obs_ct, surveys, agecomps, wt_input
     )
 
-    # Miscellaneous controls
-    misc = MiscControls(
-        Bool(ctrl_dict["verbose"]), Int(ctrl_dict["rec_type"]),
-        Float64(ctrl_dict["sig_c_early"]), Float64(ctrl_dict["sig_c_last"]),
-        Bool(ctrl_dict["unfished_start"]), Float64(ctrl_dict["min_prop"]),
-        Float64(ctrl_dict["fbar"]), Float64(ctrl_dict["fbar_sd_early"]),
-        Float64(ctrl_dict["fbar_sd_last"]), Int(ctrl_dict["m_dev_phase"]),
-        Float64(ctrl_dict["m_dev_sd"]), Int(ctrl_dict["n_m_nodes"]),
-        Float64(ctrl_dict["spawn_fraction"]), Int(ctrl_dict["agecomp_like"]),
-        [
-            Float64(ctrl_dict["verbose"]), Float64(ctrl_dict["rec_type"]),
-            Float64(ctrl_dict["sig_c_early"]), Float64(ctrl_dict["sig_c_last"]),
-            Float64(ctrl_dict["unfished_start"]), Float64(ctrl_dict["min_prop"]),
-            Float64(ctrl_dict["fbar"]), Float64(ctrl_dict["fbar_sd_early"]),
-            Float64(ctrl_dict["fbar_sd_last"]), Float64(ctrl_dict["m_dev_phase"]),
-            Float64(ctrl_dict["m_dev_sd"]), Float64(ctrl_dict["n_m_nodes"]),
-            Float64(ctrl_dict["spawn_fraction"]), Float64(ctrl_dict["agecomp_like"])
-        ]
-    )
+    # Miscellaneous controls: go through the validating constructor (the default
+    # field constructor would bypass the rec_type, agecomp_like, n_m_nodes and
+    # spawn_fraction checks).
+    misc = MiscControls(Float64[
+        ctrl_dict["verbose"], ctrl_dict["rec_type"],
+        ctrl_dict["sig_c_early"], ctrl_dict["sig_c_last"],
+        ctrl_dict["unfished_start"], ctrl_dict["min_prop"],
+        ctrl_dict["fbar"], ctrl_dict["fbar_sd_early"],
+        ctrl_dict["fbar_sd_last"], ctrl_dict["m_dev_phase"],
+        ctrl_dict["m_dev_sd"], ctrl_dict["n_m_nodes"],
+        ctrl_dict["spawn_fraction"], ctrl_dict["agecomp_like"]
+    ])
 
     # Leading parameter control table (7 leading parameters)
     theta_keys = ["log_ro", "steepness_h", "log_m", "log_rbar", "log_rinit", "rho", "vartheta"]

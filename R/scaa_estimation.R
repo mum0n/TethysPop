@@ -424,7 +424,7 @@ calc_reference_points = function(m, mort, log_sel, theta = m$x0[m$layout$theta$r
 #' @param m A `StockModel`.
 #' @param max_phase Last phase to run.
 #' @param iterations Optional iteration limit overriding the configuration.
-#' @param g_abstol Optional gradient tolerance (passed as `factr`-like control).
+#' @param g_abstol Optional gradient tolerance (passed to L-BFGS-B as `pgtol`).
 #' @param verbose Print phase progress.
 #' @return List with `x`, `f`, `converged`, `details`, `ref_points`, and
 #'   `optim_results`.
@@ -451,9 +451,11 @@ fit = function(m, max_phase = m$layout$max_phase, iterations = NULL,
       full_x[act_idx] = sub_x
       objective_function(m, full_x, ctx)$f
     }
+    ctrl = list(maxit = iterations)
+    if (!is.null(g_abstol)) ctrl$pgtol = g_abstol
     res = stats::optim(x[act_idx], phase_obj, method = "L-BFGS-B",
                        lower = L$lb[act_idx], upper = L$ub[act_idx],
-                       control = list(maxit = iterations))
+                       control = ctrl)
     x[act_idx] = res$par
     optim_runs[[ph]] = res
     if (verbose) {
@@ -467,7 +469,8 @@ fit = function(m, max_phase = m$layout$max_phase, iterations = NULL,
   lead = leading_parameters(m, p$theta)
   log_sel = calc_selectivities(m, p$sel_par)
   mort = calc_total_mortality(m, log_sel, p$log_ft_pars, p$log_m_nodes, lead$M, final_ctx)
-  ref = calc_reference_points(m, mort, log_sel)
+  # The fitted leading parameters, not the initial ones.
+  ref = calc_reference_points(m, mort, log_sel, p$theta)
   converged = if (length(optim_runs) == 0) TRUE else
     all(vapply(optim_runs, function(o) o$convergence == 0, logical(1)))
   list(x = x, f = final$f, converged = converged, details = final,
@@ -489,7 +492,7 @@ project_population = function(m, x, tac, n_sim = 1000, seed = NULL) {
   log_sel = calc_selectivities(m, p$sel_par)
   mort = calc_total_mortality(m, log_sel, p$log_ft_pars, p$log_m_nodes, lead$M, ctx)
   pop = calc_numbers_at_age(m, lead, mort, p$log_rec_devs, p$init_log_rec_devs)
-  ref = calc_reference_points(m, mort, log_sel)
+  ref = calc_reference_points(m, mort, log_sel, p$theta)
 
   ny = m$ny; na = m$nages
   sf = m$control$misc$spawn_fraction
@@ -564,14 +567,22 @@ decision_table = function(m, x, n_sim = 1000, seed = NULL) {
 #' Write a structured text diagnostic report.
 #' @export
 write_report = function(io_or_path, m, x) {
-  con = if (is.character(io_or_path)) file(io_or_path, open = "wt") else io_or_path
+  con = if (is.character(io_or_path)) {
+    # Same lakehouse-namespace resolution as the other writers.
+    path = resolve_output_path(io_or_path)
+    dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
+    file(path, open = "wt")
+  } else {
+    io_or_path
+  }
   on.exit(if (is.character(io_or_path)) close(con))
   p = unpack(m$layout, x)
   lead = leading_parameters(m, p$theta)
   ctx = phase_context(m$layout$max_phase, TRUE)
   mort = calc_total_mortality(m, calc_selectivities(m, p$sel_par), p$log_ft_pars,
                               p$log_m_nodes, lead$M, ctx)
-  ref = calc_reference_points(m, mort, calc_selectivities(m, p$sel_par))
+  # The fitted leading parameters, not the initial ones.
+  ref = calc_reference_points(m, mort, calc_selectivities(m, p$sel_par), p$theta)
   cat("TethysPop SCAA report\n", file = con)
   cat(sprintf("Years: %d-%d\n", m$syr, m$nyr), file = con)
   cat(sprintf("Ages: %d-%d\n", m$sage, m$nage), file = con)

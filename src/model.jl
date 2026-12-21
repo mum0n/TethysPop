@@ -108,7 +108,8 @@ function StockModel(data::StockData, ctl::StockControl, pfc::ProjectionControl;
     syr, sage, nage = data.syr, data.sage, data.nage
     retro_yrs >= 0 || error("retro_yrs must be non-negative.")
     nyr = data.nyr - retro_yrs
-    nyr - sage > syr ||
+    # The S-R series has ny - sage pairs; one is enough.
+    nyr - sage >= syr ||
         error("Too many retrospective years: the stock–recruitment series is empty.")
     pf = copy(pfc.pf_cntrl)
     (pf[1] < syr || pf[3] < syr || pf[5] < syr) &&
@@ -293,8 +294,12 @@ function build_layout(data::StockData, ctl::StockControl, ny::Integer, ft_count:
     idev = add!("init_log_rec_devs", ni, (ni, 1), fill(-15.0, ni), fill(15.0, ni),
                 fill(init_phz, ni), zeros(ni))
     append!(names, ["init_log_rec_devs[$(data.sage + i)]" for i in 1:ni])
+    rdev_phase = fill(2, ny)
+    # With `unfished_start`, the first year is N[1, :] = R0·lx and
+    # log_rec_devs[1] is never applied; estimating it only fits its penalty.
+    ctl.misc.unfished_start && (rdev_phase[1] = -1)
     rdev = add!("log_rec_devs", ny, (ny, 1), fill(-15.0, ny), fill(15.0, ny),
-                fill(2, ny), zeros(ny))
+                rdev_phase, zeros(ny))
     append!(names, ["log_rec_devs[$(data.syr + i - 1)]" for i in 1:ny])
     nm = ctl.misc.n_m_nodes
     mph = nm > 0 ? ctl.misc.m_dev_phase : -1

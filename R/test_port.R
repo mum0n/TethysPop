@@ -173,9 +173,13 @@ stopifnot(abs(sum(age_proportions(ac)) - 1) < 1e-12)
 msl = multi_series_likelihood(list(1:3), list(1:3), c("normal"))
 stopifnot(total_nll(msl) == 0)
 
-## Retrospective analysis
+## Retrospective analysis: peels are re-estimated against a survey series,
+## so rho is defined.
+base_sim = simulate_logistic_discrete(2000:2010, rep(10, 11),
+                                      r = 0.35, k = 100, b0 = 80)
 retro = retrospective_analysis(2000:2010, rep(10, 11), n_peels = 3,
-                               r = 0.35, k = 100, b0 = 80)
+                               r = 0.35, k = 100, b0 = 80,
+                               survey_index = base_sim$biomass_post + 1)
 stopifnot(length(retro$peel_labels) == 4L, is.finite(retro$rho_biomass))
 
 cat("R port smoke test passed\n")

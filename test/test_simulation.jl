@@ -75,6 +75,22 @@ using DynamicPPL, Turing
         @test pr.advance[i] + pr.retention[i] ≈ 1
     end
 
+    # Conservation: with no harvest and no recruitment, the partition of
+    # survivors must preserve total numbers at exp(-M). If advance + retention
+    # summed to less than one, the unallocated mass would silently vanish.
+    M0 = -log(0.85)
+    pr_cons = projection_parameters(
+        n_groups = n, weights = sc.stage_weights, maturity = sc.maturity,
+        fertility = zeros(n), natural_mortality = M0,
+        advance = [_t(i_) for i_ in 1:n], retention = [1.0 - _t(i_) for i_ in 1:n],
+        initial_numbers = sc.initial_abundance,
+        fishing_mortality = zeros(n, 1), harvest_rate = zeros(n, 1),
+        model_symbol = :stage_matrix)
+    st_cons = SimulationEngine.ProjectionState(copy(pr_cons.initial_numbers), 0, 0.0, 0.0, 0.0, 1)
+    one_step = SimulationEngine.project_state(pr_cons, st_cons,
+                                              direction = :forward, n_years = 1)[end].numbers
+    @test isapprox(sum(one_step), sum(pr_cons.initial_numbers) * exp(-M0); rtol = 1e-10)
+
     st0 = SimulationEngine.ProjectionState(copy(pr.initial_numbers), 0,
                                            sum(pr.initial_numbers .* pr.weights),
                                            0.0, 0.0, 1)

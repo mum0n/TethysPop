@@ -22,7 +22,7 @@ using ..InferenceBridge: estimate
 
 export PerRecruitConfig, PerRecruitResult, load_per_recruit_config
 export per_recruit_trajectory, yield_per_recruit, spawn_biomass_per_recruit
-export exploitation_rate, f_percent_spawning, f_msy_proxy
+export exploitation_rate, f_percent_spawning, f_msy_proxy, per_recruit_result
 export bayesian_per_recruit_model
 
 """
@@ -326,6 +326,10 @@ Y_t \\sim \\mathrm{Lognormal}\\left(\\log\\left(n\\,YPR(f_t)\\right),\\, \\sigma
                                            f_upper::Real = 5.0,
                                            prior_m_noise::Real = 0.05,
                                            prior_w_noise::Real = 0.10,
+                                           prior_proc_sd::Real = 0.10,
+                                           prior_proc_sd_sd::Real = 0.05,
+                                           proc_sd_lower::Real = 0.01,
+                                           proc_sd_upper::Real = 0.50,
                                            prior_obs_sd::Real = 0.15,
                                            prior_obs_sd_sd::Real = 0.05,
                                            obs_sd_lower::Real = 0.02,
@@ -340,7 +344,8 @@ Y_t \\sim \\mathrm{Lognormal}\\left(\\log\\left(n\\,YPR(f_t)\\right),\\, \\sigma
     m_multiplier = exp(log_m_multiplier)
     log_w_multiplier ~ Normal(0.0, prior_w_noise)
     w_multiplier = exp(log_w_multiplier)
-    proc_sd ~ truncated(Normal(0.10, 0.05), 0.01, 0.50)
+    proc_sd ~ truncated(Normal(prior_proc_sd, prior_proc_sd_sd),
+                        proc_sd_lower, proc_sd_upper)
     obs_sd ~ truncated(Normal(prior_obs_sd, prior_obs_sd_sd), obs_sd_lower, obs_sd_upper)
 
     # --- state: latent yearly f through a lognormal random walk (AD-safe) -----
